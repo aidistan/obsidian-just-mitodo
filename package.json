@@ -1,0 +1,39 @@
+{
+  "name": "obsidian-just-mitodo",
+  "version": "0.1.0",
+  "description": "Just two-way sync for Xiaomi Todo that works with Tasks.",
+  "main": "main.js",
+  "type": "module",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "version": "node version-bump.mjs && git add manifest.json versions.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:e2e": "vitest run -c vitest.e2e.config.ts",
+    "test:e2e:login": "OBSIDIAN_E2E_TEST_LOGIN=1 vitest run -c vitest.e2e.config.ts tests/e2e/auth-login.e2e.test.ts"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "xiaomi",
+    "todo",
+    "tasks",
+    "sync"
+  ],
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.5",
+    "esbuild": "0.25.5",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-obsidianmd": "^0.4.2",
+    "globals": "^17.14.0",
+    "jiti": "^2.7.0",
+    "obsidian": "latest",
+    "obsidian-e2e": "^0.19.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.73.0",
+    "vitest": "^5.1.2"
+  }
+}

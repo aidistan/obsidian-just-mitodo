@@ -1,0 +1,303 @@
+import * as obsidian from 'obsidian';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  extractCookieValue,
+  mergeCookieString,
+  parseWebCookieCredentials,
+} from '../src/credentials';
+import {
+  buildFlatTodoRecordEnvelope,
+  parseRemoteTodoRecord,
+} from '../src/providers/todo-record';
+import { WebCookieProvider } from '../src/providers/webcookie';
+import type { WebCookieCredentials } from '../src/types';
+
+function makeResponse(
+  status: number,
+  text: string,
+  headers: Record<string, string> = {},
+): obsidian.RequestUrlResponse {
+  return {
+    status,
+    text,
+    headers,
+    arrayBuffer: new ArrayBuffer(0),
+    json: {},
+  };
+}
+
+describe('WebCookie credentials & native /todo/v1/user/records provider', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('parses raw Cookie header and merges refreshed Set-Cookie values', () => {
+    const raw =
+      'Cookie: userId=123456; serviceToken=tok_abc; i.mi.com_ph=ph_xyz';
+    const creds = parseWebCookieCredentials(raw);
+    expect(creds).not.toBeNull();
+    expect(creds?.userId).toBe('123456');
+    expect(creds?.serviceToken).toBe('tok_abc');
+    expect(creds?.xsrfToken).toBe('ph_xyz');
+
+    const { merged, updatedKeys } = mergeCookieString(creds!.cookie, {
+      'i.mi.com_ph': 'ph_new',
+      'i.mi.com_istrudev': 'true',
+    });
+    expect(updatedKeys).toEqual(['i.mi.com_ph', 'i.mi.com_istrudev']);
+    expect(extractCookieValue(merged, 'i.mi.com_ph')).toBe('ph_new');
+    expect(extractCookieValue(merged, 'i.mi.com_istrudev')).toBe('true');
+  });
+
+  it('rejects Cookie strings without serviceToken', () => {
+    expect(parseWebCookieCredentials('userId=123; foo=bar')).toBeNull();
+  });
+
+  it('parses native todo record with JSON subTodoEntities, reminder, and recurrence', () => {
+    const todo = parseRemoteTodoRecord({
+      id: '14794080989544448',
+      eTag: '14794081587298304',
+      type: 'entity',
+      status: 'normal',
+      contentJson: {
+        assets: [],
+        entity: {
+          content: JSON.stringify({
+            title: '周末采购清单',
+            isExpand: false,
+            subTodoEntities: [
+              { content: '买牛奶', isFinish: false },
+              { content: '买鸡蛋', isFinish: true },
+            ],
+          }),
+          plainText: '周末采购清单\n买牛奶\n买鸡蛋',
+          isFinish: 0,
+          remindType: 2,
+          remindTime: 1798600000000,
+          firstRemindTime: 1798600000000,
+          remindRepeatType: 2,
+          createTime: 1798596523102,
+          lastModifiedTime: 1798596524000,
+          audioFileSize: 0,
+        },
+      },
+    });
+
+    expect(todo).not.toBeNull();
+    expect(todo?.id).toBe('14794080989544448');
+    expect(todo?.tag).toBe('14794081587298304');
+    expect(todo?.title).toBe('周末采购清单');
+    expect(todo?.completed).toBe(false);
+    expect(todo?.dueAt).toBe(1798600000000);
+    expect(todo?.recurrence).toBe('weekly');
+    expect(todo?.subtasks).toEqual([
+      { id: undefined, title: '买牛奶', completed: false },
+      { id: undefined, title: '买鸡蛋', completed: true },
+    ]);
+  });
+
+  it('does not treat status=normal with localStatus=2 as deleted', () => {
+    const todo = parseRemoteTodoRecord({
+      id: '14794080989544449',
+      eTag: '14794081587298305',
+      type: 'entity',
+      status: 'normal',
+      contentJson: {
+        assets: [],
+        entity: {
+          content: '手机端已同步待办',
+          plainText: '手机端已同步待办',
+          isFinish: 0,
+          localStatus: 2,
+          hideType: 0,
+          createTime: 1798596523102,
+          lastModifiedTime: 1798596524000,
+        },
+      },
+    });
+    expect(todo).not.toBeNull();
+    expect(todo?.deleted).toBe(false);
+    expect(todo?.title).toBe('手机端已同步待办');
+  });
+
+  it('skips folder metadata records (id=0 / type=folder)', () => {
+    expect(
+      parseRemoteTodoRecord({
+        id: '0',
+        eTag: '0',
+        type: 'folder',
+        status: 'normal',
+        contentJson: { folder: { syncId: 0 } },
+      }),
+    ).toBeNull();
+  });
+
+  it('builds flat todo envelope with structured subTodoEntities when subtasks exist', () => {
+    const envelope = buildFlatTodoRecordEnvelope({
+      title: '出差准备',
+      completed: false,
+      dueAt: 1798600000000,
+      recurrence: 'daily',
+      subtasks: [
+        { title: '身份证', completed: true },
+        { title: '充电器', completed: false },
+      ],
+      notes: ['提前 1 小时出发'],
+    });
+
+    const contentJson = envelope.contentJson as Record<string, unknown>;
+    expect(envelope.type).toBe('entity');
+    expect(contentJson.listType).toBe(1);
+    expect(contentJson.remindType).toBe(2);
+    expect(contentJson.remindTime).toBe(1798600000000);
+    expect(contentJson.remindRepeatType).toBe(1);
+
+    const parsedContent = JSON.parse(String(contentJson.content)) as {
+      title: string;
+      subTodoEntities: Array<{ content: string; isFinish: boolean }>;
+    };
+    expect(parsedContent.title).toBe('出差准备\n提前 1 小时出发');
+    expect(parsedContent.subTodoEntities).toEqual([
+      { content: '身份证', isFinish: true },
+      { content: '充电器', isFinish: false },
+    ]);
+  });
+
+  it('calls native /todo/v1/user/records endpoints for fetch, create, update, and delete', async () => {
+    const creds: WebCookieCredentials = {
+      cookie: 'userId=10001; serviceToken=st_web; i.mi.com_ph=xsrf_web',
+      userId: '10001',
+      serviceToken: 'st_web',
+      xsrfToken: 'xsrf_web',
+    };
+
+    const reqSpy = vi
+      .spyOn(obsidian, 'requestUrl')
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          JSON.stringify({
+            result: 'ok',
+            code: 0,
+            data: {
+              hasMore: false,
+              syncToken: { watermark: 'w1' },
+              records: [
+                {
+                  id: '9001',
+                  eTag: 'e1',
+                  type: 'entity',
+                  status: 'normal',
+                  contentJson: {
+                    assets: [],
+                    entity: {
+                      content: '原生待办条目',
+                      plainText: '原生待办条目',
+                      isFinish: 0,
+                      createTime: 1700000000000,
+                      lastModifiedTime: 1700000000000,
+                    },
+                  },
+                },
+              ],
+            },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          JSON.stringify({
+            result: 'ok',
+            code: 0,
+            data: {
+              record: {
+                id: '9002',
+                eTag: 'e2',
+                type: 'entity',
+                status: 'normal',
+                contentJson: { assets: [], entity: { content: '新建' } },
+              },
+            },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          JSON.stringify({
+            result: 'ok',
+            code: 0,
+            data: { record: { id: '9002', eTag: 'e3', status: 'normal' } },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          JSON.stringify({
+            result: 'ok',
+            code: 0,
+            data: { record: { id: '9002', eTag: 'e4', status: 'deleted' } },
+          }),
+        ),
+      );
+
+    const provider = new WebCookieProvider(
+      'i.mi.com',
+      () => creds,
+      () => {},
+    );
+
+    const fetched = await provider.fetchChanges();
+    expect(fetched.items).toHaveLength(1);
+    expect(fetched.items[0]?.title).toBe('原生待办条目');
+    expect(fetched.nextSyncTag).toBe(JSON.stringify({ watermark: 'w1' }));
+
+    const created = await provider.createTodo({
+      title: '新建',
+      completed: false,
+      dueAt: null,
+      recurrence: null,
+      subtasks: [],
+      notes: [],
+    });
+    expect(created.id).toBe('9002');
+    expect(created.tag).toBe('e2');
+
+    const updated = await provider.updateTodo({
+      id: '9002',
+      tag: 'e2',
+      title: '已更新',
+      completed: true,
+      dueAt: null,
+      recurrence: null,
+      subtasks: [],
+      notes: [],
+    });
+    expect(updated.tag).toBe('e3');
+
+    await provider.deleteTodo('9002', 'e3');
+
+    const urls = reqSpy.mock.calls.map((c) =>
+      typeof c[0] === 'string' ? c[0] : c[0]?.url,
+    );
+    expect(urls[0]).toContain('https://i.mi.com/todo/v1/user/records?');
+    expect(urls[1]).toBe('https://i.mi.com/todo/v1/user/records');
+    expect(urls[2]).toBe('https://i.mi.com/todo/v1/user/records/9002/update');
+    expect(urls[3]).toBe('https://i.mi.com/todo/v1/user/records/9002/delete');
+
+    const updateReq = reqSpy.mock.calls[2]?.[0];
+    const deleteReq = reqSpy.mock.calls[3]?.[0];
+    const updateBody =
+      typeof updateReq === 'object' && typeof updateReq.body === 'string'
+        ? updateReq.body
+        : '';
+    const deleteBody =
+      typeof deleteReq === 'object' && typeof deleteReq.body === 'string'
+        ? deleteReq.body
+        : '';
+    expect(new URLSearchParams(updateBody).get('previousETag')).toBe('e2');
+    expect(new URLSearchParams(deleteBody).get('prevETag')).toBe('e3');
+  });
+});

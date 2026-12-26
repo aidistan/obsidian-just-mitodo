@@ -1,0 +1,75 @@
+.just-mitodo-qr-modal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--size-4-3);
+}
+
+.just-mitodo-qr-box {
+  background-color: #ffffff;
+  border-radius: var(--radius-m);
+  padding: var(--size-4-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.just-mitodo-qr-box img {
+  display: block;
+  width: 220px;
+  height: 220px;
+}
+
+.just-mitodo-qr-status {
+  padding: var(--size-4-2) var(--size-4-3);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  width: 100%;
+}
+
+.just-mitodo-qr-status.is-success {
+  color: var(--text-success);
+}
+
+.just-mitodo-qr-status.is-error {
+  color: var(--text-error);
+}
+
+.just-mitodo-qr-actions {
+  display: flex;
+  gap: var(--size-4-2);
+  justify-content: center;
+  margin-top: var(--size-4-1);
+}
+
+.just-mitodo-cookie-input {
+  width: 100%;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  resize: vertical;
+}
+
+.just-mitodo-hidden {
+  display: none;
+}
+
+.just-mitodo-dryrun-list {
+  max-height: 360px;
+  overflow-y: auto;
+  margin: var(--size-4-2) 0;
+}
+
+.just-mitodo-dryrun-detail {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  margin-left: var(--size-4-2);
+}
+
+.just-mitodo-setting-value {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  white-space: nowrap;
+}
