@@ -50,6 +50,10 @@ Just two-way sync for Xiaomi Todo that works with Tasks.
 - Obsidian Tasks: https://github.com/obsidian-tasks-group/obsidian-tasks
 - xiaomi-notes-sdk: https://github.com/MYHealer/xiaomi-notes-sdk
 
+## License
+
+[MIT License](./LICENSE)
+
 ---
 
 # Obsidian 插件：Just MiTodo
@@ -103,3 +107,7 @@ Just two-way sync for Xiaomi Todo that works with Tasks.
 
 - Obsidian Tasks: https://github.com/obsidian-tasks-group/obsidian-tasks
 - xiaomi-notes-sdk: https://github.com/MYHealer/xiaomi-notes-sdk
+
+## 许可证
+
+本项目采用 [MIT 许可证](./LICENSE)。
