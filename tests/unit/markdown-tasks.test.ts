@@ -6,8 +6,8 @@ import {
   parseDocumentTasks,
   parseLocalDateTime,
   patchLocalTaskLines,
-} from '../src/parser/markdown-tasks';
-import type { RemoteTodoItem } from '../src/types';
+} from '../../src/parser/markdown-tasks';
+import type { RemoteTodoItem } from '../../src/types';
 
 describe('Markdown / Obsidian Tasks parser & lossless serializer', () => {
   it('parses Emoji tasks, subtasks, notes, due date, recurrence, and ^mi-ID (plus legacy HTML comment)', () => {

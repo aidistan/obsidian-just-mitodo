@@ -4,17 +4,17 @@ import {
   extractCookieValue,
   mergeCookieString,
   parseWebCookieCredentials,
-} from '../src/credentials';
+} from '../../src/credentials';
 import {
   buildFlatTodoRecordEnvelope,
   parseRemoteTodoRecord,
-} from '../src/providers/todo-record';
-import { HyperConnectProvider } from '../src/providers/hyperconnect';
-import { WebCookieProvider } from '../src/providers/webcookie';
+} from '../../src/providers/todo-record';
+import { HyperConnectProvider } from '../../src/providers/hyperconnect';
+import { WebCookieProvider } from '../../src/providers/webcookie';
 import type {
   HyperConnectCredentials,
   WebCookieCredentials,
-} from '../src/types';
+} from '../../src/types';
 
 function makeResponse(
   status: number,

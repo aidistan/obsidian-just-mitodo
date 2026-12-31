@@ -1,6 +1,6 @@
 # Obsidian 插件 `just-mitodo` 设计规格文档
 
-> 本文档描述当前已实现的系统架构、双向同步规则、字段映射与配置项规格。小米内部 API 的具体端点、加解密链与探活状态见 [xiaomi-api.md](./xiaomi-api.md)。
+> 本文档是本项目的**最高优先级产品与架构设计规格**（唯一事实来源），所有功能开发、配置调整、UI 交互与测试验收均以此为准；涉及行为或配置变更前，须先更新本文档规格再实施代码与测试。小米内部 API 的具体端点、加解密链与探活状态见 [xiaomi-api.md](./xiaomi-api.md)，测试分层与验证规范见 [testing.md](./testing.md)。
 
 ---
 
@@ -46,7 +46,7 @@ flowchart TB
 ### 1. 任务锚定与基线快照
 
 * **唯一标识锚点**：每条已同步主任务行尾写入 Obsidian 原生 Block ID `^mi-<id>`（Obsidian Tasks 原生跳过行尾 `^block-id`，阅读视图自动隐藏；解析器同时向后兼容旧版 `<!-- mi:<id> -->` 注释并在更新时自动迁移）；缩进子任务行（4 空格或 Tab）与缩进普通列表行作为子待办与备注归属其下。
-* **基线快照（`data.json` → `syncState`）**：记录 `syncTag`、`lastSyncAt`、`syncedTargetFilePath`、`syncedSectionHeading`、`syncedCompletedScope`、`syncedCompletedSinceDate` 与 `records[id]`（含 `tag`/`eTag`、`title`、`completed`、`dueAt`、`recurrence`、`subtasksHash`、`contentHash`、`remoteUpdatedAt`、`localUpdatedAt`）。
+* **基线快照（`data.json` → `syncState`）**：记录 `syncTag`、`lastSyncAt`、`appliedDefaultTag`、`syncedTargetFilePath`、`syncedSectionHeading`、`syncedCompletedScope`、`syncedCompletedSinceDate` 与 `records[id]`（含 `tag`/`eTag`、`title`、`completed`、`dueAt`、`recurrence`、`createdAt`、`subtasksHash`、`contentHash`、`remoteUpdatedAt`、`localUpdatedAt`）。
 
 ### 2. 三路变更判定矩阵
 
@@ -69,6 +69,13 @@ flowchart TB
 * **Dry-run 预览**：`engine.dryRun()` 复用同一套判定逻辑，仅计算并返回变更清单，不写远端、不改文件、不更新快照。
 * **防重入与防回环**：同步互斥锁阻止并发执行；写回本地文件时记录内容哈希与 5 秒抑制窗口，`vault.on('modify')` 检测到自写入即跳过。
 * **频控、重试与认证保护**：批量写操作按 `requestIntervalMs`（默认 `300 ms`）节流；网络抖动、`429` 或 `5xx` 触发指数退避重试（最多 2 次），单条失败不更新该条快照；识别到 `AuthExpiredError`（`401`/`403`）时暂停后台轮询并提示重新登录。
+
+### 4. 配置变更全路径生效与旧快照升级
+
+* **三条写入路径全覆盖**：所有影响本地展示格式的配置（`defaultTag`、`writeCreatedDate`、Obsidian Tasks 格式 `Emoji ↔ Dataview`）必须同时覆盖「新增写入」「远端更新（patch）」「无内容变更重排（reformat）」三条路径，确保用户修改配置后点击一次同步即可对存量任务全量生效。
+* **`defaultTag` 增量替换与清理**：同步状态持久化上次生效的 `appliedDefaultTag`。当 `defaultTag` 变更或清空时，重排路径基于 `appliedDefaultTag` 仅替换/移除此前由插件附加的旧默认标签，绝不误删用户自行添加的其他标签。
+* **`writeCreatedDate` 切换与旧快照自动回填**：关闭时重排路径移除本地创建日期标记；开启时优先使用本地已有创建日期或 `records[id].createdAt` 补齐。若存量同步任务既无本地创建日期、快照中亦缺失 `records[id].createdAt`（如旧版快照升级），引擎自动将本次同步降级为一次全量拉取以从云端回填 `createdAt`。
+* **Tasks 格式动态重排**：当 Obsidian Tasks 插件格式在 `Emoji` 与 `Dataview` 之间切换后，下次同步自动将已同步行的完成日期、截止日期、重复周期与创建日期无损重写为当前生效格式，同时保留用户私有元数据。
 
 ---
 
@@ -119,6 +126,13 @@ flowchart TB
 | | `debounceSyncEnabled` / `debounceDelaySeconds` | `true` / `5` | 编辑防抖开关与延迟秒数 |
 | **高级与调试** | `requestIntervalMs` | `300` | 批量写请求间隔（毫秒） |
 | | `debugLogging` | `false` | 控制台输出脱敏调试日志 |
+
+### 弹窗交互与多语言（i18n）规范
+
+* **二维码登录弹窗（`QrLoginModal`）**：适用于 HyperConnect 与 WebCookie 双通道扫码登录。打开即调用当前通道 `init()` 拉取二维码并进入长轮询；支持点击「刷新二维码」通过递增 `flowSeq` 丢弃过期轮询回调并重新拉取；关闭或取消时立即中止轮询；登录成功后写入 Keychain、弹出成功 `Notice` 并在 `800 ms` 后自动关闭。
+* **Web Cookie 粘贴弹窗（`WebCookieModal`）**：仅作为 WebCookie 通道手动兜底入口。提交时经 `parseWebCookieCredentials` 校验（至少须包含有效 `serviceToken`），不合法则在弹窗内红字提示且不关闭；校验通过后写入 Keychain、弹出 `Notice` 并关闭。
+* **变更预览弹窗（`DryRunModal`）**：打开即异步执行 `engine.dryRun()`；无变更时展示空态提示；有变更时按动作类型分组列出标题与详情，并提供「立即执行同步」主按钮，点击后关闭弹窗并触发正式同步；弹窗提前关闭时静默忽略未完成回调。
+* **多语言与 `Notice` 提示（`src/i18n.ts`）**：依据 Obsidian `getLanguage()` 自动选择界面语言（`zh*` 使用简体中文，其余统一回退英文）；命令名、设置项、弹窗与 `Notice` 文案全部集中定义于双语字典，所有错误与状态提示严禁包含敏感凭据。
 
 ---
 

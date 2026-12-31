@@ -7,7 +7,7 @@ import {
   isE2eTodoTitle,
   snippetEnsureSafetyGuard,
   snippetUninstallSafetyGuard,
-} from './e2e/helpers/safety';
+} from '../e2e/helpers/safety';
 
 describe('E2E 安全防护与快照审计', () => {
   it('isE2eTodoTitle 精确匹配 E2E 前缀且不误伤日常待办', () => {

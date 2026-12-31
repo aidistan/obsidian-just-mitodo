@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseLocalDateTime } from '../src/parser/markdown-tasks';
-import type { TodoProvider } from '../src/providers/provider';
-import { ThreeWaySyncEngine, type TargetFileAdapter } from '../src/sync/engine';
+import { parseLocalDateTime } from '../../src/parser/markdown-tasks';
+import type { TodoProvider } from '../../src/providers/provider';
+import { ThreeWaySyncEngine, type TargetFileAdapter } from '../../src/sync/engine';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_SYNC_STATE,
@@ -15,7 +15,7 @@ import {
   type RemoteTodoItem,
   type SyncState,
   type UpdateTodoInput,
-} from '../src/types';
+} from '../../src/types';
 
 class InMemoryFileAdapter implements TargetFileAdapter {
   content: string;

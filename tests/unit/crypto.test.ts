@@ -4,7 +4,7 @@ import {
   aesCbcEncryptBase64,
   bytesToBase64,
   signHyperConnect,
-} from '../src/crypto';
+} from '../../src/crypto';
 
 describe('HyperConnect Web Crypto utilities', () => {
   // 16-byte key (AES-128-CBC)

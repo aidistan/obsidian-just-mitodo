@@ -9,7 +9,8 @@ export default defineConfig(
     'dist',
     '.agents',
     'esbuild.config.mjs',
-    'vitest.config.ts',
+    'test-docs.mjs',
+    'vitest.unit.config.ts',
     'vitest.e2e.config.ts',
     'version-bump.mjs',
     'versions.json',
@@ -34,7 +35,7 @@ export default defineConfig(
   },
   ...obsidianmd.configs.recommended,
   {
-    files: ['tests/e2e/**/*.ts', 'tests/e2e-safety.test.ts'],
+    files: ['tests/e2e/**/*.ts', 'tests/unit/e2e-safety.test.ts'],
     languageOptions: {
       globals: {
         ...globals.node,

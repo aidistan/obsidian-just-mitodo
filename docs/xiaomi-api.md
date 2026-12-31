@@ -1,6 +1,6 @@
 # 小米待办内部 API 协议与状态文档
 
-> 本文件由 `xiaomi-api-scanner` Skill 维护，集中记录小米待办内部 API 协议规格、上游开源项目同步基线、各 `TodoProvider` 当前健康状态与候选 API 情报。历史变更记录由 `git` 管理。
+> 本文件是小米待办内部 API 协议与探活状态的**唯一事实来源**，由 `xiaomi-api-scanner` Skill 维护，直接指导 `src/providers/` 的实现与回归验证（历史变更记录由 `git` 管理）。
 > **安全红线**：严禁在此文件中记录任何真实账号的 `serviceToken`、`ssecurity`、`passToken` 或 `Cookie`。
 
 ---

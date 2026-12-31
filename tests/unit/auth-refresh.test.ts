@@ -1,14 +1,14 @@
 import * as obsidian from 'obsidian';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import pkg from '../package.json';
-import { HyperConnectProvider } from '../src/providers/hyperconnect';
-import { AuthExpiredError } from '../src/providers/provider';
-import { WebCookieProvider } from '../src/providers/webcookie';
-import { parseSetCookieHeaders } from '../src/providers/xiaomi-auth';
+import pkg from '../../package.json';
+import { HyperConnectProvider } from '../../src/providers/hyperconnect';
+import { AuthExpiredError } from '../../src/providers/provider';
+import { WebCookieProvider } from '../../src/providers/webcookie';
+import { parseSetCookieHeaders } from '../../src/providers/xiaomi-auth';
 import type {
   HyperConnectCredentials,
   WebCookieCredentials,
-} from '../src/types';
+} from '../../src/types';
 
 function makeResponse(
   status: number,

@@ -1,6 +1,6 @@
 import type { App, SecretStorage } from 'obsidian';
 import { describe, expect, it } from 'vitest';
-import { CredentialStore } from '../src/credentials';
+import { CredentialStore } from '../../src/credentials';
 
 function createMockApp(): App {
   const secrets = new Map<string, string>();

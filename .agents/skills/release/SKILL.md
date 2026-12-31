@@ -19,6 +19,7 @@ description: >-
 
 1. 运行 `git status -sb` 确认工作区干净，并查看上一个 Tag 至今的提交记录（`git log <last-tag>..HEAD --stat`）。
 2. 检查 `manifest.json` 中的 `minAppVersion` 是否因新 API 发生变化（如 Obsidian 最低版本要求升级），并在 Release Notes 中显式注明。
+3. **文档一致性核对**：对照本次发版的所有代码变更，逐项核对 `docs/design.md`、`docs/xiaomi-api.md`、`docs/testing.md` 与 `README.md` 是否已同步更新；若有遗漏，必须先补齐文档再进入后续步骤。
 
 ### 2. 更新版本号文件
 
@@ -32,7 +33,7 @@ description: >-
 
 常规发版必须依次通过以下门禁（通过 `mise exec --` 运行 Node/pnpm 工具链）：
 
-1. 单元测试：`pnpm test`
+1. 文档对齐与单元测试：`pnpm test`（自动先执行 `test:docs` 再执行 `test:unit`）
 2. 代码规范检查：`pnpm run lint`
 3. 生产构建：`pnpm run build`
 4. 全量端到端测试（跳过扫码登录）：`pnpm run test:e2e`

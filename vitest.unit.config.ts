@@ -8,6 +8,7 @@ export default defineConfig({
     },
   },
   test: {
+    include: ['tests/unit/**/*.test.ts'],
     exclude: [...configDefaults.exclude, 'tests/e2e/**'],
   },
 });
