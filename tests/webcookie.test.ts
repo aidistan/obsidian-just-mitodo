@@ -482,4 +482,172 @@ describe('WebCookie credentials & native /todo/v1/user/records provider', () => 
     });
     expect(hcUpdated.createdAt).toBe(historicalTs);
   });
+
+  it('reuses persisted creds.userAgent in WebCookieProvider and HyperConnectProvider business requests', async () => {
+    const customWebUa = 'APP/Just MiTodo APPV/0.0.1-custom Chrome/144.0.7559.111';
+    const customHcUa = 'APP/Just MiTodo APPV/0.0.2-custom Chrome/144.0.7559.111';
+
+    const reqSpy = vi
+      .spyOn(obsidian, 'requestUrl')
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          JSON.stringify({
+            result: 'ok',
+            code: 0,
+            data: { records: [], hasMore: false },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          '@json:' +
+            JSON.stringify({
+              code: 0,
+              data: { records: [], hasMore: false },
+            }),
+        ),
+      );
+
+    const webProvider = new WebCookieProvider(
+      'i.mi.com',
+      () => ({
+        cookie: 'userId=1; serviceToken=tok; i.mi.com_ph=ph1',
+        userId: '1',
+        serviceToken: 'tok',
+        xsrfToken: 'ph1',
+        userAgent: customWebUa,
+      }),
+      () => {},
+    );
+    await webProvider.fetchChanges();
+
+    const hcProvider = new HyperConnectProvider(
+      'noteapi.micloud.xiaomi.net',
+      () => ({
+        userId: '1',
+        cUserId: 'c1',
+        serviceToken: 'hc-tok',
+        ssecurity: btoa('0123456789abcdef'),
+        deviceId: 'pc_123',
+        userAgent: customHcUa,
+      }),
+    );
+    await hcProvider.fetchChanges();
+
+    const webReq = reqSpy.mock.calls[0]?.[0];
+    const hcReq = reqSpy.mock.calls[1]?.[0];
+    expect(typeof webReq === 'object' ? webReq.headers?.['User-Agent'] : '').toBe(
+      customWebUa,
+    );
+    expect(typeof hcReq === 'object' ? hcReq.headers?.['User-Agent'] : '').toBe(
+      customHcUa,
+    );
+  });
+
+  it('handles redirectHost persistence and eTag conflict retries in HyperConnectProvider', async () => {
+    const redirectedHosts: string[] = [];
+    const reqSpy = vi
+      .spyOn(obsidian, 'requestUrl')
+      // 1. fetchChanges -> redirectHost -> 2. redirected success
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          '@json:' +
+            JSON.stringify({
+              code: 0,
+              data: { redirectHost: 'https://cn.noteapi.micloud.xiaomi.net' },
+            }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          '@json:' +
+            JSON.stringify({
+              code: 0,
+              data: { records: [], hasMore: false },
+            }),
+        ),
+      )
+      // 3. updateTodo -> eTag conflict -> 4. retry success
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          '@json:' +
+            JSON.stringify({
+              code: 0,
+              data: {
+                conflictType: 'eTag',
+                conflictRecord: { id: '501', eTag: 'etag-latest' },
+              },
+            }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          '@json:' +
+            JSON.stringify({
+              code: 0,
+              data: { record: { id: '501', eTag: 'etag-after-update' } },
+            }),
+        ),
+      )
+      // 5. deleteTodo -> eTag conflict -> 6. retry success
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          '@json:' +
+            JSON.stringify({
+              code: 0,
+              data: {
+                conflictType: 'eTag',
+                conflictRecord: { id: '501', eTag: 'etag-del-latest' },
+              },
+            }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(200, '@json:' + JSON.stringify({ code: 0, data: {} })),
+      );
+
+    const hcProvider = new HyperConnectProvider(
+      'noteapi.micloud.xiaomi.net',
+      () => ({
+        userId: '1',
+        cUserId: 'c1',
+        serviceToken: 'hc-tok',
+        ssecurity: btoa('0123456789abcdef'),
+        deviceId: 'pc_123',
+      }),
+      () => {},
+      undefined,
+      (newHost) => redirectedHosts.push(newHost),
+    );
+
+    await hcProvider.fetchChanges();
+    expect(redirectedHosts).toEqual(['cn.noteapi.micloud.xiaomi.net']);
+    const secondUrl =
+      typeof reqSpy.mock.calls[1]?.[0] === 'object'
+        ? reqSpy.mock.calls[1][0].url
+        : '';
+    expect(secondUrl).toContain('https://cn.noteapi.micloud.xiaomi.net/');
+
+    const updated = await hcProvider.updateTodo({
+      id: '501',
+      tag: 'etag-stale',
+      title: 'Retry update',
+      completed: false,
+      dueAt: null,
+      recurrence: null,
+      subtasks: [],
+      notes: [],
+    });
+    expect(updated.tag).toBe('etag-after-update');
+
+    await hcProvider.deleteTodo('501', 'etag-del-stale');
+    expect(reqSpy).toHaveBeenCalledTimes(6);
+  });
 });

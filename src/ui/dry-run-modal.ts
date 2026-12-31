@@ -22,6 +22,8 @@ function labelForAction(type: DryRunActionType): string {
 }
 
 export class DryRunModal extends Modal {
+  private closed = false;
+
   constructor(
     app: App,
     private readonly runPreview: () => Promise<DryRunPlan>,
@@ -31,6 +33,7 @@ export class DryRunModal extends Modal {
   }
 
   onOpen(): void {
+    this.closed = false;
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass('just-mitodo-dryrun-modal');
@@ -50,6 +53,7 @@ export class DryRunModal extends Modal {
 
     void this.runPreview()
       .then((plan) => {
+        if (this.closed) return;
         statusEl.remove();
         if (plan.actions.length === 0) {
           listContainer.createEl('p', { text: t('dryRunEmpty') });
@@ -80,6 +84,7 @@ export class DryRunModal extends Modal {
         });
       })
       .catch((err) => {
+        if (this.closed) return;
         const msg = err instanceof Error ? err.message : String(err);
         statusEl.addClass('is-error');
         statusEl.textContent = t('syncFailed')(msg);
@@ -87,6 +92,7 @@ export class DryRunModal extends Modal {
   }
 
   onClose(): void {
+    this.closed = true;
     this.contentEl.empty();
   }
 }

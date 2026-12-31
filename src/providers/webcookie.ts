@@ -202,7 +202,7 @@ export class WebCookieProvider implements TodoProvider {
     const headers: Record<string, string> = {
       Cookie: creds.cookie,
       Referer: `${origin}/note`,
-      'User-Agent': WEB_UA,
+      'User-Agent': creds.userAgent || WEB_UA,
       Accept: 'application/json, text/plain, */*',
     };
 

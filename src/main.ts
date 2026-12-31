@@ -47,6 +47,12 @@ export default class JustMiTodoPlugin extends Plugin {
       () => this.credentialStore.getHyperConnectCredentials(),
       (msg) => this.debugLog(msg),
       (creds) => this.credentialStore.saveHyperConnectCredentials(creds),
+      (newHost) => {
+        if (this.settings.cloudHost !== newHost) {
+          this.settings.cloudHost = newHost;
+          void this.savePluginData();
+        }
+      },
     );
     this.webCookieProvider = new WebCookieProvider(
       this.settings.webCloudHost,

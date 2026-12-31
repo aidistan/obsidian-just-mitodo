@@ -95,6 +95,7 @@ export class HyperConnectProvider implements TodoProvider {
     private getCredentials: () => HyperConnectCredentials | null,
     private debugLog: (msg: string) => void = () => {},
     private saveCredentials?: (creds: HyperConnectCredentials) => void,
+    private onHostRedirect?: (newHost: string) => void,
   ) {}
 
   setHost(host: string): void {
@@ -202,7 +203,7 @@ export class HyperConnectProvider implements TodoProvider {
 
       const headers: Record<string, string> = {
         Cookie: this.buildCookieHeader(creds),
-        'User-Agent': HYPERCONNECT_UA,
+        'User-Agent': creds.userAgent || HYPERCONNECT_UA,
         'X-XIAOMI-SUPPORT-REDIRECT': 'true',
         Accept: '*/*',
       };
@@ -257,9 +258,15 @@ export class HyperConnectProvider implements TodoProvider {
         (typeof data.redirectHost === 'string' ? data.redirectHost : '');
 
       if (redirectHost) {
-        currentHost = redirectHost.replace(/^https?:\/\//, '');
-        this.host = currentHost;
-        continue;
+        const nextHost = redirectHost.replace(/^https?:\/\//, '').trim();
+        if (nextHost) {
+          currentHost = nextHost;
+          if (this.host !== nextHost) {
+            this.host = nextHost;
+            this.onHostRedirect?.(nextHost);
+          }
+          continue;
+        }
       }
 
       const code = asNumber(data.code, -1);
@@ -394,19 +401,41 @@ export class HyperConnectProvider implements TodoProvider {
 
   async updateTodo(input: UpdateTodoInput): Promise<RemoteTodoItem> {
     const envelope = buildFlatTodoRecordEnvelope(input, input.rawEntity);
-    const data = await this.request(
-      'POST',
-      `${TODO_PC_PATH}/${encodeURIComponent(input.id)}/update`,
-      {
-        eTag: input.tag,
-        record: JSON.stringify(envelope),
-      },
-    );
+    const updatePath = `${TODO_PC_PATH}/${encodeURIComponent(input.id)}/update`;
+    const serializedRecord = JSON.stringify(envelope);
 
-    const payload =
+    let data = await this.request('POST', updatePath, {
+      eTag: input.tag,
+      record: serializedRecord,
+    });
+
+    let payload =
       data.data && typeof data.data === 'object'
         ? (data.data as Record<string, unknown>)
         : {};
+
+    if (payload.conflictType === 'eTag') {
+      const conflictRec = payload.conflictRecord as RawTodoEnvelope | undefined;
+      const latestETag = conflictRec?.eTag
+        ? String(conflictRec.eTag)
+        : conflictRec?.tag
+          ? String(conflictRec.tag)
+          : '';
+      if (latestETag && latestETag !== input.tag) {
+        this.debugLog(
+          `[HyperConnect] eTag conflict on update id=${input.id}; retrying with latest eTag`,
+        );
+        data = await this.request('POST', updatePath, {
+          eTag: latestETag,
+          record: serializedRecord,
+        });
+        payload =
+          data.data && typeof data.data === 'object'
+            ? (data.data as Record<string, unknown>)
+            : {};
+      }
+    }
+
     const rec = payload.record as RawTodoEnvelope | undefined;
     const nextTag = rec?.eTag
       ? String(rec.eTag)
@@ -436,11 +465,26 @@ export class HyperConnectProvider implements TodoProvider {
   }
 
   async deleteTodo(id: string, tag: string): Promise<void> {
-    await this.request(
-      'POST',
-      `${TODO_PC_PATH}/${encodeURIComponent(id)}/delete`,
-      { eTag: tag },
-    );
+    const deletePath = `${TODO_PC_PATH}/${encodeURIComponent(id)}/delete`;
+    const data = await this.request('POST', deletePath, { eTag: tag });
+    const payload =
+      data.data && typeof data.data === 'object'
+        ? (data.data as Record<string, unknown>)
+        : {};
+    if (payload.conflictType === 'eTag') {
+      const conflictRec = payload.conflictRecord as RawTodoEnvelope | undefined;
+      const latestETag = conflictRec?.eTag
+        ? String(conflictRec.eTag)
+        : conflictRec?.tag
+          ? String(conflictRec.tag)
+          : '';
+      if (latestETag && latestETag !== tag) {
+        this.debugLog(
+          `[HyperConnect] eTag conflict on delete id=${id}; retrying with latest eTag`,
+        );
+        await this.request('POST', deletePath, { eTag: latestETag });
+      }
+    }
   }
 
   /**

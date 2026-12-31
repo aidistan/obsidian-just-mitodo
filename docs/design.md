@@ -104,9 +104,11 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | **账号与通道** | `provider` | `hyperconnect` | 切换 `HyperConnect` 主力通道与 `Web Cookie` 备用通道 |
 | | 登录操作 | — | 展示脱敏 UID 与存储位置；提供全平台扫码登录（跟随当前通道）/ 粘贴 Cookie（Web 通道兜底）/ 退出登录 |
-| | `cloudHost` / `webCloudHost` | `noteapi.micloud.xiaomi.net` / `i.mi.com` | 区域域名切换（支持 `cn` / `eu` / `us`） |
-| **文件与格式** | `targetFilePath` | `MiTodo.md` | 专属同步文件路径（不存在自动创建）；分组下方展示任务格式遵循 Tasks 插件配置的说明及当前生效格式 |
+| | `cloudHost` | `noteapi.micloud.xiaomi.net` | HyperConnect 通道区域域名切换（支持默认 / `cn` / `eu` / `us`） |
+| | `webCloudHost` | `i.mi.com` | Web Cookie 通道区域域名切换（支持 `i.mi.com` / `us.i.mi.com`） |
+| **文件与格式** | `targetFilePath` | `MiTodo.md` | 专属同步文件路径（不存在自动创建） |
 | | `sectionHeading` | 留空 | 可选标题区块（如 `## 小米待办`），留空则整篇同步 |
+| | 任务格式（只读） | — | 分组内独立只读设置行，展示当前遵循 Obsidian Tasks 插件探测到的生效格式（Emoji / Dataview） |
 | | `writeCreatedDate` | `true` | 拉取时是否写入创建日期（`➕ YYYY-MM-DD` 或 `[created:: YYYY-MM-DD]`） |
 | | `defaultTag` | 留空 | 新拉取任务自动附加标签（如 `#inbox`） |
 | **同步范围** | `completedSyncScope` | `incomplete-only` | `incomplete-only` / `since-date` / `all` |

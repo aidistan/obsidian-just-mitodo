@@ -10,6 +10,7 @@ export interface QrLoginFlow<TCreds> {
 
 export class QrLoginModal<TCreds = unknown> extends Modal {
   private cancelled = false;
+  private flowSeq = 0;
   private statusEl!: HTMLElement;
   private qrContainerEl!: HTMLElement;
   private refreshBtnEl!: HTMLButtonElement;
@@ -53,6 +54,7 @@ export class QrLoginModal<TCreds = unknown> extends Modal {
 
   onClose(): void {
     this.cancelled = true;
+    this.flowSeq += 1;
     this.contentEl.empty();
   }
 
@@ -68,13 +70,16 @@ export class QrLoginModal<TCreds = unknown> extends Modal {
 
   private async startFlow(): Promise<void> {
     this.cancelled = false;
+    const seq = ++this.flowSeq;
+    const isStale = (): boolean => this.cancelled || seq !== this.flowSeq;
+
     this.refreshBtnEl.disabled = true;
     this.qrContainerEl.empty();
     this.setStatus(t('qrLoading'));
 
     try {
       const session = await this.flow.init();
-      if (this.cancelled) return;
+      if (isStale()) return;
 
       if (session.qrImgUrl) {
         const img = this.qrContainerEl.createEl('img', {
@@ -91,19 +96,19 @@ export class QrLoginModal<TCreds = unknown> extends Modal {
       this.refreshBtnEl.disabled = false;
 
       const creds = await this.flow.poll(session);
-      if (this.cancelled) return;
+      if (isStale()) return;
 
       this.setStatus(t('qrSuccess'), 'success');
       this.flow.onSuccess(creds);
       new Notice(t('qrSuccess'));
 
       window.setTimeout(() => {
-        if (!this.cancelled) {
+        if (!isStale()) {
           this.close();
         }
       }, 800);
     } catch (err) {
-      if (this.cancelled) return;
+      if (isStale()) return;
       this.refreshBtnEl.disabled = false;
       const msg = err instanceof Error ? err.message : String(err);
       this.setStatus(t('qrFailed')(msg), 'error');

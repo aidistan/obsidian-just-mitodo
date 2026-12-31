@@ -52,7 +52,7 @@
 - **公共明文参数（`_` 开头，不加密）**：`_apkversion=4.3.5`、`_apkversioncode=43005`、`_backend=false`、`_delta=0`、`_count=<递增>`。
 - **业务参数加密**：其余参数值经 **AES-CBC（PKCS#7）** 加密后 Base64（`key = base64decode(ssecurity)`，支持 16/32 字节；固定 `IV = "0102030405060708"`）。
 - **请求签名（`signature`）**：`base64(sha1([METHOD, path, ...sortedKeys.map(k => "${k}=${params[k]}"), ssecurity].join("&")))`。
-- **请求头**：`Cookie: serviceToken=...; cUserId=...; userId=...`、`User-Agent: APP/Xiaomi miclaw APPV/0.0.1-beta.114+a3e3203f Chrome/144.0.7559.111`、`X-XIAOMI-SUPPORT-REDIRECT: true`。**严禁携带 `X-E2EE` / `X-E2EE-STATUS`**（会触发 `code: -1` 服务维护中错误）。
+- **请求头**：`Cookie: serviceToken=...; cUserId=...; userId=...`、`User-Agent`（优先复用凭据持久化的 `creds.userAgent`，默认 `APP/Just MiTodo APPV/<package.json version> Chrome/144.0.7559.111`）、`X-XIAOMI-SUPPORT-REDIRECT: true`。**严禁携带 `X-E2EE` / `X-E2EE-STATUS`**（会触发 `code: -1` 服务维护中错误）。
 - **响应解码**：`@json:` 前缀直接解析；否则按十六进制分帧（`<hexlen>\r\n<bytes>\r\n`）拼接后 AES-CBC 解密，并将 15+ 位雪花大整数（`id`/`tag`/`eTag`/`entityId`/`folderId`）转为字符串防精度丢失。
 
 #### 1.4 TodoApi 端点与实体契约
