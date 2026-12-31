@@ -8,6 +8,7 @@ import type { CompletedSyncScope, ProviderType } from './types';
 export class JustMiTodoSettingTab extends PluginSettingTab {
   private draftTargetFilePath = '';
   private draftSectionHeading = '';
+  private draftCompletedSinceDate = '';
 
   constructor(
     app: App,
@@ -25,8 +26,19 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
     this.draftSectionHeading = this.plugin.settings.sectionHeading;
   }
 
+  private async commitCompletedScopeChanges(
+    scope: CompletedSyncScope = this.plugin.settings.completedSyncScope,
+  ): Promise<void> {
+    await this.plugin.updateCompletedSyncScope(
+      scope,
+      this.draftCompletedSinceDate,
+    );
+    this.draftCompletedSinceDate = this.plugin.settings.completedSinceDate;
+  }
+
   hide(): void {
     void this.commitTargetChanges();
+    void this.commitCompletedScopeChanges();
   }
 
   display(): void {
@@ -35,6 +47,7 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
     containerEl.empty();
     this.draftTargetFilePath = this.plugin.settings.targetFilePath;
     this.draftSectionHeading = this.plugin.settings.sectionHeading;
+    this.draftCompletedSinceDate = this.plugin.settings.completedSinceDate;
 
     // 1. Account & provider
     new Setting(containerEl).setName(t('secAccount')).setHeading();
@@ -244,15 +257,24 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
         completedSinceSetting = new Setting(containerEl)
           .setName(t('settingCompletedSinceName'))
           .setDesc(t('settingCompletedSinceDesc'))
-          .addText((text) =>
+          .addText((text) => {
             text
               .setPlaceholder('2026-01-01')
-              .setValue(this.plugin.settings.completedSinceDate)
-              .onChange(async (value) => {
-                this.plugin.settings.completedSinceDate = value.trim();
-                await this.plugin.savePluginData();
-              }),
-          );
+              .setValue(this.draftCompletedSinceDate)
+              .onChange((value) => {
+                this.draftCompletedSinceDate = value;
+              });
+            text.inputEl.addEventListener('blur', () => {
+              void this.commitCompletedScopeChanges().then(() => {
+                text.setValue(this.plugin.settings.completedSinceDate);
+              });
+            });
+            text.inputEl.addEventListener('keydown', (evt) => {
+              if (evt.key === 'Enter') {
+                text.inputEl.blur();
+              }
+            });
+          });
         completedScopeSetting.settingEl.insertAdjacentElement(
           'afterend',
           completedSinceSetting.settingEl,
@@ -270,9 +292,7 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
         .addOption('all', t('scopeAll'))
         .setValue(this.plugin.settings.completedSyncScope)
         .onChange(async (value) => {
-          this.plugin.settings.completedSyncScope =
-            value as CompletedSyncScope;
-          await this.plugin.savePluginData();
+          await this.commitCompletedScopeChanges(value as CompletedSyncScope);
           syncCompletedSinceSetting();
         }),
     );

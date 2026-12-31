@@ -19,8 +19,11 @@ import {
   type TodoProvider,
 } from '../providers/provider';
 import {
+  isCompletedScopeWidened,
+  normalizeCompletedSinceDate,
   normalizeSectionHeading,
   normalizeTargetFilePath,
+  parseCompletedSinceDateMs,
   type DryRunAction,
   type DryRunPlan,
   type PluginSettings,
@@ -85,8 +88,8 @@ function shouldPullCompleted(
   if (settings.completedSyncScope === 'all') return true;
   if (settings.completedSyncScope === 'incomplete-only') return false;
   if (settings.completedSyncScope === 'since-date') {
-    const sinceTs = parseLocalDateTime(settings.completedSinceDate.trim());
-    if (!sinceTs) return false;
+    const sinceTs = parseCompletedSinceDateMs(settings.completedSinceDate);
+    if (sinceTs === null) return false;
     const relevantTs = Math.max(
       remote.completedAt ?? 0,
       remote.updatedAt ?? 0,
@@ -254,6 +257,9 @@ export class ThreeWaySyncEngine {
       const currentSectionHeading = normalizeSectionHeading(
         settings.sectionHeading,
       );
+      const currentCompletedSinceDate = normalizeCompletedSinceDate(
+        settings.completedSinceDate,
+      );
 
       const taskFormat = await this.getTaskFormat();
       const previousDefaultTag = normalizeDefaultTag(
@@ -333,7 +339,22 @@ export class ThreeWaySyncEngine {
             !local.createdDate && !effectivePrevRecords[id]?.createdAt,
         );
       const baseSyncTag = shouldResetBaseline ? null : prevState.syncTag;
-      const effectiveSyncTag = needsCreatedAtBackfill ? null : baseSyncTag;
+      const needsCompletedBackfill =
+        !shouldResetBaseline &&
+        baseSyncTag !== null &&
+        isCompletedScopeWidened(
+          prevState.syncedCompletedScope,
+          prevState.syncedCompletedSinceDate,
+          settings.completedSyncScope,
+          currentCompletedSinceDate,
+        );
+      if (needsCompletedBackfill) {
+        this.debugLog(
+          `[Sync] Completed sync scope widened or legacy baseline (${prevState.syncedCompletedScope ?? 'legacy'}/${prevState.syncedCompletedSinceDate ?? ''} -> ${settings.completedSyncScope}/${currentCompletedSinceDate}) -> full pull`,
+        );
+      }
+      const effectiveSyncTag =
+        needsCreatedAtBackfill || needsCompletedBackfill ? null : baseSyncTag;
 
       // 2. Fetch remote changes
       const remoteRes = await withRetry(
@@ -856,16 +877,22 @@ export class ThreeWaySyncEngine {
         }
 
         // 5. Persist updated sync state
+        const syncSucceeded = summary.errors.length === 0;
         await this.saveSyncState({
-          syncTag:
-            summary.errors.length === 0
-              ? (remoteRes.nextSyncTag ?? baseSyncTag)
-              : baseSyncTag,
+          syncTag: syncSucceeded
+            ? (remoteRes.nextSyncTag ?? baseSyncTag)
+            : baseSyncTag,
           lastSyncAt: Date.now(),
           records: nextRecords,
           appliedDefaultTag: currentDefaultTag,
           syncedTargetFilePath: currentTargetFilePath,
           syncedSectionHeading: currentSectionHeading,
+          syncedCompletedScope: syncSucceeded
+            ? settings.completedSyncScope
+            : prevState.syncedCompletedScope,
+          syncedCompletedSinceDate: syncSucceeded
+            ? currentCompletedSinceDate
+            : prevState.syncedCompletedSinceDate,
         });
       }
 

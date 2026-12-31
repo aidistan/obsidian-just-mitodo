@@ -5,8 +5,10 @@ import { ThreeWaySyncEngine, type TargetFileAdapter } from '../src/sync/engine';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_SYNC_STATE,
+  isCompletedScopeWidened,
   normalizeSectionHeading,
   normalizeTargetFilePath,
+  parseCompletedSinceDateMs,
   type CreateTodoInput,
   type FetchChangesResult,
   type PluginSettings,
@@ -931,5 +933,369 @@ describe('ThreeWaySyncEngine', () => {
     expect(provider.items.has('20')).toBe(true);
     expect(file.exists).toBe(true);
     expect(file.content).toContain('Protected task ^mi-20');
+  });
+
+  it('evaluates completed scope widening and date parsing accurately', () => {
+    expect(parseCompletedSinceDateMs('')).toBeNull();
+    expect(parseCompletedSinceDateMs('2026-01-')).toBeNull();
+    expect(parseCompletedSinceDateMs('2026-02-31')).toBeNull();
+    expect(parseCompletedSinceDateMs('2026-13-01')).toBeNull();
+    expect(parseCompletedSinceDateMs('2026-01-15')).toBe(
+      new Date(2026, 0, 15, 0, 0, 0, 0).getTime(),
+    );
+
+    // Widening cases
+    expect(
+      isCompletedScopeWidened('incomplete-only', '', 'since-date', '2026-03-01'),
+    ).toBe(true);
+    expect(isCompletedScopeWidened('incomplete-only', '', 'all', '')).toBe(
+      true,
+    );
+    expect(
+      isCompletedScopeWidened('since-date', '', 'since-date', '2026-03-01'),
+    ).toBe(true);
+    expect(
+      isCompletedScopeWidened(
+        'since-date',
+        '2026-03-01',
+        'since-date',
+        '2026-01-01',
+      ),
+    ).toBe(true);
+    expect(isCompletedScopeWidened('since-date', '2026-03-01', 'all', '')).toBe(
+      true,
+    );
+
+    // Non-widening / narrowing cases
+    expect(
+      isCompletedScopeWidened('incomplete-only', '', 'since-date', ''),
+    ).toBe(false);
+    expect(
+      isCompletedScopeWidened(
+        'incomplete-only',
+        '',
+        'since-date',
+        '2026-02-31',
+      ),
+    ).toBe(false);
+    expect(
+      isCompletedScopeWidened(
+        'since-date',
+        '2026-03-01',
+        'since-date',
+        '2026-03-01',
+      ),
+    ).toBe(false);
+    expect(
+      isCompletedScopeWidened(
+        'since-date',
+        '2026-03-01',
+        'since-date',
+        '2026-06-01',
+      ),
+    ).toBe(false);
+    expect(
+      isCompletedScopeWidened('all', '', 'since-date', '2026-01-01'),
+    ).toBe(false);
+    expect(isCompletedScopeWidened('all', '', 'incomplete-only', '')).toBe(
+      false,
+    );
+
+    // Legacy snapshot upgrade (prevScope === undefined)
+    expect(isCompletedScopeWidened(undefined, undefined, 'incomplete-only', '')).toBe(
+      false,
+    );
+    expect(isCompletedScopeWidened(undefined, undefined, 'since-date', '')).toBe(
+      false,
+    );
+    expect(
+      isCompletedScopeWidened(undefined, undefined, 'since-date', '2026-01-01'),
+    ).toBe(true);
+    expect(isCompletedScopeWidened(undefined, undefined, 'all', '')).toBe(true);
+  });
+
+  it('auto-backfills historical completed tasks on scope widening round-trip without deleting local tasks on narrowing', async () => {
+    const fetchSyncTags: (string | null | undefined)[] = [];
+    class IncrementalMockProvider extends MockTodoProvider {
+      override async fetchChanges(
+        syncTag?: string | null,
+      ): Promise<FetchChangesResult> {
+        fetchSyncTags.push(syncTag);
+        if (syncTag) {
+          return {
+            items: [],
+            deletedIds: [],
+            nextSyncTag: `${syncTag}_next`,
+            isFullSync: false,
+          };
+        }
+        return super.fetchChanges(null);
+      }
+    }
+
+    const file = new InMemoryFileAdapter('', 1000, true);
+    const provider = new IncrementalMockProvider();
+    const marTs = new Date(2026, 2, 10, 12, 0, 0).getTime();
+    const janTs = new Date(2026, 0, 10, 12, 0, 0).getTime();
+    const oldTs = new Date(2025, 11, 1, 12, 0, 0).getTime();
+
+    provider.items.set('open-1', {
+      id: 'open-1',
+      tag: 'e-open',
+      title: 'Open task',
+      completed: false,
+      completedAt: null,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: marTs,
+      updatedAt: marTs,
+      subtasks: [],
+      notes: [],
+    });
+    provider.items.set('done-mar', {
+      id: 'done-mar',
+      tag: 'e-mar',
+      title: 'Done in March',
+      completed: true,
+      completedAt: marTs,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: marTs,
+      updatedAt: marTs,
+      subtasks: [],
+      notes: [],
+    });
+    provider.items.set('done-jan', {
+      id: 'done-jan',
+      tag: 'e-jan',
+      title: 'Done in January',
+      completed: true,
+      completedAt: janTs,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: janTs,
+      updatedAt: janTs,
+      subtasks: [],
+      notes: [],
+    });
+
+    const settings: PluginSettings = {
+      ...DEFAULT_SETTINGS,
+      completedSyncScope: 'incomplete-only',
+      completedSinceDate: '',
+      requestIntervalMs: 0,
+      writeCreatedDate: false,
+    };
+    let state: SyncState = { ...DEFAULT_SYNC_STATE, records: {} };
+    const engine = new ThreeWaySyncEngine(
+      file,
+      () => provider,
+      () => settings,
+      () => state,
+      async (next) => {
+        state = next;
+      },
+    );
+
+    // 1. Initial sync (incomplete-only): pulls only open task
+    const s1 = await engine.sync();
+    expect(s1.createdLocal).toBe(1);
+    expect(file.content).toContain('Open task ^mi-open-1');
+    expect(file.content).not.toContain('Done in March');
+    expect(state.syncTag).toBe('tag_1');
+    expect(state.syncedCompletedScope).toBe('incomplete-only');
+
+    // 2. Widen to since-date 2026-03-01 (without clearing syncTag manually)
+    settings.completedSyncScope = 'since-date';
+    settings.completedSinceDate = '2026-03-01';
+
+    // Dry-run previews backfill without mutating state
+    const dryPlan = await engine.dryRun();
+    expect(fetchSyncTags[fetchSyncTags.length - 1]).toBeNull();
+    expect(dryPlan.summary.createdLocal).toBe(1);
+    expect(state.syncedCompletedScope).toBe('incomplete-only');
+
+    // Actual sync triggers full fetch while preserving existing records
+    const s2 = await engine.sync();
+    expect(fetchSyncTags[fetchSyncTags.length - 1]).toBeNull();
+    expect(s2.createdLocal).toBe(1);
+    expect(file.content).toContain('Open task ^mi-open-1');
+    expect(file.content).toContain('Done in March');
+    expect(file.content).not.toContain('Done in January');
+    expect(state.syncedCompletedScope).toBe('since-date');
+    expect(state.syncedCompletedSinceDate).toBe('2026-03-01');
+
+    // 3. Move completedSinceDate earlier -> triggers full backfill for January task
+    settings.completedSinceDate = '2026-01-01';
+    const s3 = await engine.sync();
+    expect(fetchSyncTags[fetchSyncTags.length - 1]).toBeNull();
+    expect(s3.createdLocal).toBe(1);
+    expect(file.content).toContain('Done in January');
+    expect(state.syncedCompletedSinceDate).toBe('2026-01-01');
+
+    // 4. Subsequent sync with unchanged scope uses incremental syncTag
+    const s4 = await engine.sync();
+    expect(fetchSyncTags[fetchSyncTags.length - 1]).toBe('tag_1');
+    expect(s4.createdLocal).toBe(0);
+
+    // 5. Narrow back to incomplete-only -> incremental sync and existing local completed tasks stay intact
+    settings.completedSyncScope = 'incomplete-only';
+    const s5 = await engine.sync();
+    expect(fetchSyncTags[fetchSyncTags.length - 1]).toBe('tag_1_next');
+    expect(s5.deletedLocal).toBe(0);
+    expect(file.content).toContain('Done in March');
+    expect(file.content).toContain('Done in January');
+    expect(state.syncedCompletedScope).toBe('incomplete-only');
+
+    // 6. Widen again to all -> triggers full backfill for older completed task
+    provider.items.set('done-old', {
+      id: 'done-old',
+      tag: 'e-old',
+      title: 'Done in 2025',
+      completed: true,
+      completedAt: oldTs,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: oldTs,
+      updatedAt: oldTs,
+      subtasks: [],
+      notes: [],
+    });
+    settings.completedSyncScope = 'all';
+    const s6 = await engine.sync();
+    expect(fetchSyncTags[fetchSyncTags.length - 1]).toBeNull();
+    expect(s6.createdLocal).toBe(1);
+    expect(file.content).toContain('Done in 2025');
+    expect(state.syncedCompletedScope).toBe('all');
+  });
+
+  it('triggers one-time full backfill for legacy SyncState missing syncedCompletedScope and retries after partial sync error', async () => {
+    const fetchSyncTags: (string | null | undefined)[] = [];
+    let shouldFailCreate = true;
+
+    class LegacyRetryProvider extends MockTodoProvider {
+      override async fetchChanges(
+        syncTag?: string | null,
+      ): Promise<FetchChangesResult> {
+        fetchSyncTags.push(syncTag);
+        if (syncTag) {
+          return {
+            items: [],
+            deletedIds: [],
+            nextSyncTag: `${syncTag}_next`,
+            isFullSync: false,
+          };
+        }
+        return super.fetchChanges(null);
+      }
+
+      override async createTodo(
+        input: CreateTodoInput,
+      ): Promise<RemoteTodoItem> {
+        if (shouldFailCreate) {
+          throw new Error('simulated network failure');
+        }
+        return super.createTodo(input);
+      }
+    }
+
+    const file = new InMemoryFileAdapter(
+      '- [ ] Existing open ^mi-open-1\n- [ ] Local pending task\n',
+      1000,
+      true,
+    );
+    const provider = new LegacyRetryProvider();
+    const ts = new Date(2026, 2, 10, 12, 0, 0).getTime();
+
+    provider.items.set('open-1', {
+      id: 'open-1',
+      tag: 'e-open',
+      title: 'Existing open',
+      completed: false,
+      completedAt: null,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: ts,
+      updatedAt: ts,
+      subtasks: [],
+      notes: [],
+    });
+    provider.items.set('done-legacy', {
+      id: 'done-legacy',
+      tag: 'e-done',
+      title: 'Legacy completed',
+      completed: true,
+      completedAt: ts,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: ts,
+      updatedAt: ts,
+      subtasks: [],
+      notes: [],
+    });
+
+    const settings: PluginSettings = {
+      ...DEFAULT_SETTINGS,
+      completedSyncScope: 'all',
+      requestIntervalMs: 0,
+      writeCreatedDate: false,
+    };
+    let state: SyncState = {
+      syncTag: 'legacy_tag',
+      lastSyncAt: 1000,
+      syncedTargetFilePath: 'MiTodo.md',
+      syncedSectionHeading: '',
+      // syncedCompletedScope intentionally omitted to simulate legacy snapshot
+      records: {
+        'open-1': {
+          id: 'open-1',
+          tag: 'e-open',
+          title: 'Existing open',
+          completed: false,
+          dueAt: null,
+          recurrence: null,
+          createdAt: ts,
+          subtasksHash: '0',
+          contentHash: '0',
+          remoteUpdatedAt: ts,
+          localUpdatedAt: 1000,
+        },
+      },
+    };
+    const engine = new ThreeWaySyncEngine(
+      file,
+      () => provider,
+      () => settings,
+      () => state,
+      async (next) => {
+        state = next;
+      },
+    );
+
+    // 1. First sync fails on creating local pending task -> keeps legacy baseline so next sync still backfills
+    const s1 = await engine.sync();
+    expect(fetchSyncTags[0]).toBeNull();
+    expect(s1.errors.length).toBe(1);
+    expect(state.syncTag).toBe('legacy_tag');
+    expect(state.syncedCompletedScope).toBeUndefined();
+
+    // 2. Retry succeeds -> triggers full pull again, then advances syncTag & syncedCompletedScope
+    shouldFailCreate = false;
+    const s2 = await engine.sync();
+    expect(fetchSyncTags[1]).toBeNull();
+    expect(s2.errors).toEqual([]);
+    expect(file.content).toContain('Legacy completed');
+    expect(state.syncTag).toBe('tag_1');
+    expect(state.syncedCompletedScope).toBe('all');
+
+    // 3. Next sync resumes incremental mode
+    await engine.sync();
+    expect(fetchSyncTags[2]).toBe('tag_1');
   });
 });

@@ -700,4 +700,218 @@ describe('E2E 核心特性、UI 弹窗与配置验证', () => {
     },
     90_000,
   );
+
+  test(
+    '放宽已完成任务同步范围后自动触发全量回填（含设置页日期提交与收窄保留本地）',
+    async ({ obsidian }) => {
+      await ensureProviderAuthenticated(obsidian, 'hyperconnect', {
+        forceLogin: false,
+      });
+
+      const prefix = makeE2ePrefix('completed-backfill');
+      const { dirPath, filePath: targetPath } = makeSandboxPath(
+        'completed-backfill',
+        'completed-backfill.md',
+      );
+
+      await withIsolatedPluginSession(
+        obsidian,
+        {
+          provider: 'hyperconnect',
+          targetFilePath: targetPath,
+          sandboxDirToClean: dirPath,
+          settingsOverrides: {
+            completedSyncScope: 'incomplete-only',
+            completedSinceDate: '',
+          },
+          cleanupPrefixes: [prefix],
+        },
+        async () => {
+          await obsidian.dev.resetDiagnostics();
+
+          // 1. Seed one open todo and one completed todo directly on Xiaomi cloud
+          const openTitle = `${prefix} 未完成基线任务`;
+          const doneTitle = `${prefix} 历史已完成回填任务`;
+          const seeded = await obsidian.dev.evalJsonAsync<{
+            openId: string;
+            doneId: string;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              const provider = p.getActiveProvider();
+              const open = await provider.createTodo({
+                title: ${JSON.stringify(openTitle)},
+                completed: false,
+                dueAt: null,
+                recurrence: null,
+                subtasks: [],
+                notes: [],
+              });
+              const done = await provider.createTodo({
+                title: ${JSON.stringify(doneTitle)},
+                completed: true,
+                dueAt: null,
+                recurrence: null,
+                subtasks: [],
+                notes: [],
+              });
+              return { openId: open.id, doneId: done.id };
+            })()`,
+            { timeoutMs: 30_000 },
+          );
+
+          // 2. Initial sync under incomplete-only: pulls open todo only, establishes non-null syncTag
+          const afterInitial = await writeAndSync(obsidian, targetPath, '');
+          expect(afterInitial).toContain(openTitle);
+          expect(afterInitial).toContain(`^mi-${seeded.openId}`);
+          expect(afterInitial).not.toContain(doneTitle);
+
+          const initialState = await obsidian.dev.evalJsonAsync<{
+            syncTag: string | null;
+            syncedCompletedScope?: string;
+            recordCount: number;
+          }>(
+            `(() => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              return {
+                syncTag: p.syncState.syncTag,
+                syncedCompletedScope: p.syncState.syncedCompletedScope,
+                recordCount: Object.keys(p.syncState.records).length,
+              };
+            })()`,
+            { timeoutMs: 15_000 },
+          );
+          expect(initialState.syncTag).toBeTruthy();
+          expect(initialState.syncedCompletedScope).toBe('incomplete-only');
+
+          // 3. Open settings tab: switch to since-date, verify completedSinceDate commits only on blur
+          const uiCheck = await obsidian.dev.evalJsonAsync<{
+            duringTypingDate: string;
+            duringTypingSyncTag: string | null;
+            afterFutureBlurDate: string;
+            afterFutureBlurSyncTag: string | null;
+            afterEarlierBlurDate: string;
+            afterEarlierBlurSyncTag: string | null;
+            afterEarlierBlurRecordCount: number;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              app.setting.open();
+              app.setting.openTabById(${PLUGIN_ID_LITERAL});
+              await new Promise((r) => setTimeout(r, 150));
+
+              const tab = app.setting.activeTab;
+              const selects = Array.from(tab?.containerEl?.querySelectorAll('select') ?? []);
+              const scopeSelect = selects.find((el) =>
+                Array.from(el.options).some((o) => o.value === 'since-date'),
+              );
+              if (!(scopeSelect instanceof HTMLSelectElement)) {
+                throw new Error('completedSyncScope dropdown not found');
+              }
+
+              // Switch to since-date (with empty date -> does not widen yet)
+              scopeSelect.value = 'since-date';
+              scopeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+              await new Promise((r) => setTimeout(r, 100));
+
+              const dateInput = tab?.containerEl?.querySelector('input[placeholder="2026-01-01"]');
+              if (!(dateInput instanceof HTMLInputElement)) {
+                throw new Error('completedSinceDate input not found');
+              }
+
+              // Partial typing must NOT save or clear syncTag before blur
+              dateInput.value = '2020-0';
+              dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+              await new Promise((r) => setTimeout(r, 50));
+              const duringTypingDate = p.settings.completedSinceDate;
+              const duringTypingSyncTag = p.syncState.syncTag;
+
+              // Commit a future date first (widens from empty -> clears syncTag)
+              dateInput.value = '2099-01-01';
+              dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+              dateInput.dispatchEvent(new Event('blur'));
+              await new Promise((r) => setTimeout(r, 150));
+              const afterFutureBlurDate = p.settings.completedSinceDate;
+              const afterFutureBlurSyncTag = p.syncState.syncTag;
+
+              // Sync once to restore non-null syncTag under 2099-01-01
+              await p.syncEngine.sync();
+
+              // Now move completedSinceDate earlier to 2020-01-01 and blur -> must clear syncTag while keeping records
+              dateInput.value = '2020-01-01';
+              dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+              dateInput.dispatchEvent(new Event('blur'));
+              await new Promise((r) => setTimeout(r, 150));
+              const afterEarlierBlurDate = p.settings.completedSinceDate;
+              const afterEarlierBlurSyncTag = p.syncState.syncTag;
+              const afterEarlierBlurRecordCount = Object.keys(p.syncState.records).length;
+
+              app.setting.close();
+              return {
+                duringTypingDate,
+                duringTypingSyncTag,
+                afterFutureBlurDate,
+                afterFutureBlurSyncTag,
+                afterEarlierBlurDate,
+                afterEarlierBlurSyncTag,
+                afterEarlierBlurRecordCount,
+              };
+            })()`,
+            { timeoutMs: 40_000 },
+          );
+
+          expect(uiCheck.duringTypingDate).toBe('');
+          expect(uiCheck.duringTypingSyncTag).toBeTruthy();
+          expect(uiCheck.afterFutureBlurDate).toBe('2099-01-01');
+          expect(uiCheck.afterFutureBlurSyncTag).toBeNull();
+          expect(uiCheck.afterEarlierBlurDate).toBe('2020-01-01');
+          expect(uiCheck.afterEarlierBlurSyncTag).toBeNull();
+          expect(uiCheck.afterEarlierBlurRecordCount).toBeGreaterThanOrEqual(1);
+
+          // 4. Dry-run previews backfill, then sync pulls historical completed task into local note
+          const dryPlan = await obsidian.dev.evalJsonAsync<{
+            hasDoneBackfill: boolean;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              const plan = await p.syncEngine.dryRun();
+              return {
+                hasDoneBackfill: plan.actions.some(
+                  (a) => a.type === 'create-local' && a.id === ${JSON.stringify(seeded.doneId)},
+                ),
+              };
+            })()`,
+            { timeoutMs: 30_000 },
+          );
+          expect(dryPlan.hasDoneBackfill).toBe(true);
+
+          const afterBackfill = await syncAndRead(obsidian, targetPath);
+          expect(afterBackfill).toContain(doneTitle);
+          expect(afterBackfill).toContain(`^mi-${seeded.doneId}`);
+
+          // 5. Narrow back to incomplete-only -> syncTag stays non-null and local completed task stays intact
+          const afterNarrow = await obsidian.dev.evalJsonAsync<{
+            syncTagAfterNarrow: string | null;
+            content: string;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              await p.updateCompletedSyncScope('incomplete-only', '2020-01-01');
+              const syncTagAfterNarrow = p.syncState.syncTag;
+              await p.syncEngine.sync();
+              const file = app.vault.getAbstractFileByPath(${JSON.stringify(targetPath)});
+              const content = file && 'stat' in file ? await app.vault.read(file) : '';
+              return { syncTagAfterNarrow, content };
+            })()`,
+            { timeoutMs: 30_000 },
+          );
+          expect(afterNarrow.syncTagAfterNarrow).toBeTruthy();
+          expect(afterNarrow.content).toContain(doneTitle);
+          expect(afterNarrow.content).toContain(`^mi-${seeded.doneId}`);
+          expect(await obsidian.dev.runtimeErrors()).toEqual([]);
+        },
+      );
+    },
+    90_000,
+  );
 });
