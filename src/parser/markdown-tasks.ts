@@ -466,6 +466,117 @@ export function formatRemoteTaskLines(
   return out;
 }
 
+function replaceDualFormatToken(
+  body: string,
+  emojiRe: RegExp,
+  dvRe: RegExp,
+  nextToken: string,
+  appendIfMissing: boolean,
+): string {
+  const hasEmoji = emojiRe.test(body);
+  const hasDv = dvRe.test(body);
+  if (hasEmoji || hasDv) {
+    let next = body;
+    if (hasEmoji) {
+      next = next.replace(emojiRe, nextToken);
+      if (hasDv) next = next.replace(dvRe, '');
+    } else {
+      next = next.replace(dvRe, nextToken);
+    }
+    return next;
+  }
+  if (appendIfMissing && nextToken) {
+    return `${body} ${nextToken}`;
+  }
+  return body;
+}
+
+function patchDueTokenInBody(
+  body: string,
+  dueAt: number | null,
+  taskFormat: TaskFormat,
+  appendIfMissing: boolean,
+): string {
+  const nextDueToken = formatDueToken(dueAt, taskFormat);
+  const hadDue = EMOJI_DUE_RE.test(body) || DV_DUE_RE.test(body);
+  let next = replaceDualFormatToken(
+    body,
+    EMOJI_DUE_RE,
+    DV_DUE_RE,
+    nextDueToken,
+    appendIfMissing,
+  );
+  if (hadDue) {
+    next = next.replace(LEGACY_REMIND_TIME_RE, '');
+  }
+  return next;
+}
+
+function patchRecurrenceTokenInBody(
+  body: string,
+  recurrence: RecurrenceRule,
+  taskFormat: TaskFormat,
+  mode: 'patch' | 'reformat',
+): string {
+  const nextRecToken = formatRecurrenceToken(recurrence, taskFormat);
+  if (mode === 'reformat') {
+    if (!nextRecToken) return body;
+    return replaceDualFormatToken(
+      body,
+      EMOJI_RECURRENCE_RE,
+      DV_RECURRENCE_RE,
+      nextRecToken,
+      false,
+    );
+  }
+  return replaceDualFormatToken(
+    body,
+    EMOJI_RECURRENCE_RE,
+    DV_RECURRENCE_RE,
+    nextRecToken,
+    Boolean(nextRecToken),
+  );
+}
+
+function patchDoneTokenInBody(
+  body: string,
+  completed: boolean,
+  fallbackDoneTs: number | undefined,
+  taskFormat: TaskFormat,
+  mode: 'patch' | 'reformat',
+): string {
+  const existingEmojiDone = body.match(EMOJI_DONE_RE);
+  const existingDvDone = body.match(DV_DONE_RE);
+  const existingDoneDate = existingEmojiDone?.[1] ?? existingDvDone?.[1];
+
+  if (mode === 'reformat') {
+    if (!existingDoneDate) return body;
+    const nextDoneToken = formatDoneToken(existingDoneDate, taskFormat);
+    return replaceDualFormatToken(
+      body,
+      EMOJI_DONE_RE,
+      DV_DONE_RE,
+      nextDoneToken,
+      false,
+    );
+  }
+
+  if (!completed) {
+    return replaceDualFormatToken(body, EMOJI_DONE_RE, DV_DONE_RE, '', false);
+  }
+
+  const doneDateStr =
+    existingDoneDate ?? formatLocalDate(fallbackDoneTs || Date.now());
+  const nextDoneToken = formatDoneToken(doneDateStr, taskFormat);
+  return replaceDualFormatToken(
+    body,
+    EMOJI_DONE_RE,
+    DV_DONE_RE,
+    nextDoneToken,
+    true,
+  );
+}
+
 function patchCreatedTokenInBody(
   body: string,
   writeCreatedDate: boolean,
@@ -476,10 +587,13 @@ function patchCreatedTokenInBody(
   const existingDv = body.match(DV_CREATED_RE);
 
   if (!writeCreatedDate) {
-    let next = body;
-    if (existingEmoji) next = next.replace(EMOJI_CREATED_RE, '');
-    if (existingDv) next = next.replace(DV_CREATED_RE, '');
-    return next;
+    return replaceDualFormatToken(
+      body,
+      EMOJI_CREATED_RE,
+      DV_CREATED_RE,
+      '',
+      false,
+    );
   }
 
   const existingDateStr = existingEmoji?.[1] ?? existingDv?.[1];
@@ -492,17 +606,109 @@ function patchCreatedTokenInBody(
 
   const nextToken =
     taskFormat === 'dataview' ? `[created:: ${dateStr}]` : `➕ ${dateStr}`;
-  if (existingEmoji || existingDv) {
-    let next = body;
-    if (existingEmoji) {
-      next = next.replace(EMOJI_CREATED_RE, nextToken);
-      if (existingDv) next = next.replace(DV_CREATED_RE, '');
-    } else {
-      next = next.replace(DV_CREATED_RE, nextToken);
-    }
-    return next;
+  return replaceDualFormatToken(
+    body,
+    EMOJI_CREATED_RE,
+    DV_CREATED_RE,
+    nextToken,
+    true,
+  );
+}
+
+function extractPreservedMetadataTokens(
+  body: string,
+  remoteTitle: string,
+  defaultTag = '',
+  previousDefaultTag = '',
+): string[] {
+  const patterns: RegExp[] = [
+    new RegExp(EMOJI_DUE_RE.source, 'g'),
+    new RegExp(DV_DUE_RE.source, 'gi'),
+    new RegExp(LEGACY_REMIND_TIME_RE.source, 'g'),
+    new RegExp(EMOJI_CREATED_RE.source, 'g'),
+    new RegExp(DV_CREATED_RE.source, 'gi'),
+    new RegExp(EMOJI_DONE_RE.source, 'g'),
+    new RegExp(DV_DONE_RE.source, 'gi'),
+    new RegExp(EMOJI_RECURRENCE_RE.source, 'gi'),
+    new RegExp(DV_RECURRENCE_RE.source, 'gi'),
+    new RegExp(TASKS_PRIVATE_EMOJI_RE.source, 'gu'),
+    new RegExp(TASKS_PRIVATE_DV_RE.source, 'gi'),
+    /\[\[[^\]]+\]\]/g,
+    /(?:^|\s)#[^\s#]+(?=\s|$)/g,
+  ];
+
+  const normalizedTag = normalizeDefaultTag(defaultTag);
+  if (normalizedTag) {
+    patterns.push(
+      new RegExp(`(?:^|\\s)${escapeRegExp(normalizedTag)}(?=\\s|$)`, 'g'),
+    );
   }
-  return `${body} ${nextToken}`;
+  const normalizedPrev = normalizeDefaultTag(previousDefaultTag);
+  if (normalizedPrev && normalizedPrev !== normalizedTag) {
+    patterns.push(
+      new RegExp(`(?:^|\\s)${escapeRegExp(normalizedPrev)}(?=\\s|$)`, 'g'),
+    );
+  }
+
+  const spans: Array<{ start: number; end: number; text: string }> = [];
+  for (const re of patterns) {
+    for (const match of body.matchAll(re)) {
+      const rawStart = match.index;
+      if (rawStart === undefined) continue;
+      const text = match[0];
+      const leadingWs = text.length - text.trimStart().length;
+      const trimmed = text.trim();
+      if (!trimmed) continue;
+      const start = rawStart + leadingWs;
+      const end = start + trimmed.length;
+      // Avoid duplicating tags/wikilinks already present in the new remote title
+      if (
+        (trimmed.startsWith('#') || trimmed.startsWith('[[')) &&
+        remoteTitle.includes(trimmed)
+      ) {
+        continue;
+      }
+      const overlaps = spans.some((s) => start < s.end && end > s.start);
+      if (!overlaps) {
+        spans.push({ start, end, text: trimmed });
+      }
+    }
+  }
+
+  spans.sort((a, b) => a.start - b.start);
+  return spans.map((s) => s.text);
+}
+
+function replaceTitleInBody(
+  body: string,
+  localTitle: string,
+  remoteTitle: string,
+  defaultTag = '',
+  previousDefaultTag = '',
+): string {
+  const trimmedRemote = remoteTitle.trim();
+  if (!localTitle || localTitle === trimmedRemote) {
+    return body;
+  }
+
+  const idx = body.indexOf(localTitle);
+  if (idx >= 0) {
+    return (
+      body.slice(0, idx) + trimmedRemote + body.slice(idx + localTitle.length)
+    );
+  }
+
+  // Fallback when title text was split by inline metadata or extra whitespace:
+  // rebuild from the new remote title plus all preserved metadata tokens so old title fragments do not remain.
+  const preservedTokens = extractPreservedMetadataTokens(
+    body,
+    trimmedRemote,
+    defaultTag,
+    previousDefaultTag,
+  );
+  return preservedTokens.length > 0
+    ? `${trimmedRemote} ${preservedTokens.join(' ')}`
+    : trimmedRemote;
 }
 
 /**
@@ -528,17 +734,13 @@ export function patchLocalTaskLines(
   body = stripMiAnchors(body).trim();
 
   // 2. Replace title portion while keeping private metadata tokens intact
-  if (local.title && local.title !== remote.title.trim()) {
-    const idx = body.indexOf(local.title);
-    if (idx >= 0) {
-      body =
-        body.slice(0, idx) +
-        remote.title.trim() +
-        body.slice(idx + local.title.length);
-    } else {
-      body = `${remote.title.trim()} ${body}`;
-    }
-  }
+  body = replaceTitleInBody(
+    body,
+    local.title,
+    remote.title,
+    options.defaultTag,
+    options.previousDefaultTag,
+  );
 
   // 2.5 Ensure defaultTag is present locally without duplicating (and replace old defaultTag)
   body = patchDefaultTagInBody(
@@ -548,43 +750,15 @@ export function patchLocalTaskLines(
   );
 
   // 3. Patch due date token (remove any legacy HH:mm / reminder emoji)
-  const nextDueToken = formatDueToken(remote.dueAt, options.taskFormat);
-  const hasEmojiDue = EMOJI_DUE_RE.test(body);
-  const hasDvDue = DV_DUE_RE.test(body);
-  if (hasEmojiDue || hasDvDue) {
-    if (hasEmojiDue) {
-      body = body.replace(EMOJI_DUE_RE, nextDueToken);
-      if (hasDvDue) body = body.replace(DV_DUE_RE, '');
-    } else {
-      body = body.replace(DV_DUE_RE, nextDueToken);
-    }
-    body = body.replace(LEGACY_REMIND_TIME_RE, '');
-  } else if (nextDueToken) {
-    body = `${body} ${nextDueToken}`;
-  }
+  body = patchDueTokenInBody(body, remote.dueAt, options.taskFormat, true);
 
   // 4. Patch known Xiaomi recurrence token (preserve custom Obsidian-only recurrence untouched)
-  const nextRecToken = formatRecurrenceToken(
+  body = patchRecurrenceTokenInBody(
+    body,
     remote.recurrence,
     options.taskFormat,
+    'patch',
   );
-  const hasEmojiRec = EMOJI_RECURRENCE_RE.test(body);
-  const hasDvRec = DV_RECURRENCE_RE.test(body);
-  if (nextRecToken) {
-    if (hasEmojiRec || hasDvRec) {
-      if (hasEmojiRec) {
-        body = body.replace(EMOJI_RECURRENCE_RE, nextRecToken);
-        if (hasDvRec) body = body.replace(DV_RECURRENCE_RE, '');
-      } else {
-        body = body.replace(DV_RECURRENCE_RE, nextRecToken);
-      }
-    } else {
-      body = `${body} ${nextRecToken}`;
-    }
-  } else {
-    if (hasEmojiRec) body = body.replace(EMOJI_RECURRENCE_RE, '');
-    if (hasDvRec) body = body.replace(DV_RECURRENCE_RE, '');
-  }
 
   // 5. Patch created date token according to writeCreatedDate & active format
   body = patchCreatedTokenInBody(
@@ -595,28 +769,13 @@ export function patchLocalTaskLines(
   );
 
   // 6. Patch completion date token
-  const existingEmojiDone = body.match(EMOJI_DONE_RE);
-  const existingDvDone = body.match(DV_DONE_RE);
-  if (remote.completed) {
-    const existingDoneDate = existingEmojiDone?.[1] ?? existingDvDone?.[1];
-    const doneDateStr =
-      existingDoneDate ??
-      formatLocalDate(remote.completedAt || remote.updatedAt || Date.now());
-    const nextDoneToken = formatDoneToken(doneDateStr, options.taskFormat);
-    if (existingEmojiDone || existingDvDone) {
-      if (existingEmojiDone) {
-        body = body.replace(EMOJI_DONE_RE, nextDoneToken);
-        if (existingDvDone) body = body.replace(DV_DONE_RE, '');
-      } else {
-        body = body.replace(DV_DONE_RE, nextDoneToken);
-      }
-    } else {
-      body = `${body} ${nextDoneToken}`;
-    }
-  } else {
-    if (existingEmojiDone) body = body.replace(EMOJI_DONE_RE, '');
-    if (existingDvDone) body = body.replace(DV_DONE_RE, '');
-  }
+  body = patchDoneTokenInBody(
+    body,
+    remote.completed,
+    remote.completedAt || remote.updatedAt,
+    options.taskFormat,
+    'patch',
+  );
 
   const cleanedBody = body.replace(/\s+/g, ' ').trim();
   const checkbox = remote.completed ? '[x]' : '[ ]';
@@ -658,34 +817,15 @@ export function reformatLocalTaskLine(
   );
 
   // Normalize due date token (strip legacy HH:mm / reminder emoji)
-  const nextDueToken = formatDueToken(local.dueAt, options.taskFormat);
-  const hasEmojiDue = EMOJI_DUE_RE.test(body);
-  const hasDvDue = DV_DUE_RE.test(body);
-  if (hasEmojiDue || hasDvDue) {
-    if (hasEmojiDue) {
-      body = body.replace(EMOJI_DUE_RE, nextDueToken);
-      if (hasDvDue) body = body.replace(DV_DUE_RE, '');
-    } else {
-      body = body.replace(DV_DUE_RE, nextDueToken);
-    }
-    body = body.replace(LEGACY_REMIND_TIME_RE, '');
-  }
+  body = patchDueTokenInBody(body, local.dueAt, options.taskFormat, false);
 
   // Normalize known Xiaomi recurrence token
-  const nextRecToken = formatRecurrenceToken(
+  body = patchRecurrenceTokenInBody(
+    body,
     local.recurrence,
     options.taskFormat,
+    'reformat',
   );
-  const hasEmojiRec = EMOJI_RECURRENCE_RE.test(body);
-  const hasDvRec = DV_RECURRENCE_RE.test(body);
-  if (nextRecToken && (hasEmojiRec || hasDvRec)) {
-    if (hasEmojiRec) {
-      body = body.replace(EMOJI_RECURRENCE_RE, nextRecToken);
-      if (hasDvRec) body = body.replace(DV_RECURRENCE_RE, '');
-    } else {
-      body = body.replace(DV_RECURRENCE_RE, nextRecToken);
-    }
-  }
 
   // Normalize or remove created date token
   body = patchCreatedTokenInBody(
@@ -696,18 +836,13 @@ export function reformatLocalTaskLine(
   );
 
   // Normalize completion date token if present
-  const existingEmojiDone = body.match(EMOJI_DONE_RE);
-  const existingDvDone = body.match(DV_DONE_RE);
-  const existingDoneDate = existingEmojiDone?.[1] ?? existingDvDone?.[1];
-  if (existingDoneDate) {
-    const nextDoneToken = formatDoneToken(existingDoneDate, options.taskFormat);
-    if (existingEmojiDone) {
-      body = body.replace(EMOJI_DONE_RE, nextDoneToken);
-      if (existingDvDone) body = body.replace(DV_DONE_RE, '');
-    } else {
-      body = body.replace(DV_DONE_RE, nextDoneToken);
-    }
-  }
+  body = patchDoneTokenInBody(
+    body,
+    local.completed,
+    undefined,
+    options.taskFormat,
+    'reformat',
+  );
 
   const cleanedBody = body.replace(/\s+/g, ' ').trim();
   const checkbox = local.completed ? '[x]' : '[ ]';

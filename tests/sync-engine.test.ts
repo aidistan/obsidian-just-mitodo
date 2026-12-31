@@ -389,7 +389,7 @@ describe('ThreeWaySyncEngine', () => {
     file.content = '- [ ] Task A edited locally <!-- mi:1 -->\n';
     provider.items.delete('1');
     provider.deletedIds.push('1');
-    provider.items.get('2')!.title = 'Task B edited remotely';
+    provider.items.get('2')!.title = 'Task two edited remotely';
     provider.items.get('2')!.updatedAt = 4000;
 
     const summary = await engine.sync();
@@ -397,7 +397,7 @@ describe('ThreeWaySyncEngine', () => {
     expect(summary.createdRemote).toBe(1);
     expect(summary.createdLocal).toBe(1);
     expect(file.content).toContain('Task A edited locally');
-    expect(file.content).toContain('Task B edited remotely');
+    expect(file.content).toContain('Task two edited remotely');
   });
 
   it('preserves remote reminder HH:mm when pushing local edits and supports Dataview format', async () => {
@@ -1420,5 +1420,75 @@ describe('ThreeWaySyncEngine', () => {
     )?.id;
     expect(recreatedId).toBeTruthy();
     expect(state.records[recreatedId!]?.createdAt).toBe(originalCreatedAt);
+  });
+
+  it('splits duplicate ^mi-<id> anchors in the same note into new remote todos without overwriting the first', async () => {
+    const file = new InMemoryFileAdapter('', 1000);
+    const provider = new MockTodoProvider();
+    provider.items.set('orig-1', {
+      id: 'orig-1',
+      tag: 't1',
+      title: 'Original task',
+      completed: false,
+      completedAt: null,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+      subtasks: [],
+      notes: [],
+    });
+
+    const settings: PluginSettings = {
+      ...DEFAULT_SETTINGS,
+      requestIntervalMs: 0,
+      writeCreatedDate: false,
+    };
+    let state: SyncState = { ...DEFAULT_SYNC_STATE, records: {} };
+
+    const engine = new ThreeWaySyncEngine(
+      file,
+      () => provider,
+      () => settings,
+      () => state,
+      async (next) => {
+        state = next;
+      },
+    );
+
+    // 1. Initial pull
+    await engine.sync();
+    expect(file.content).toContain('- [ ] Original task ^mi-orig-1');
+
+    // 2. User duplicates the line and edits the second copy while keeping the same ^mi-orig-1 anchor
+    file.content = [
+      '- [ ] Original task ^mi-orig-1',
+      '- [ ] Copied task ^mi-orig-1',
+      '',
+    ].join('\n');
+    file.mtime = 2000;
+
+    // Dry-run should report creating a new remote task for the duplicate line
+    const plan = await engine.dryRun();
+    expect(plan.summary.createdRemote).toBe(1);
+    expect(plan.actions).toHaveLength(1);
+    expect(plan.actions[0]?.type).toBe('create-remote');
+    expect(plan.actions[0]?.title).toBe('Copied task');
+    expect(plan.actions[0]?.detail).toContain('^mi-orig-1');
+
+    // Real sync should keep Original task mapped to ^mi-orig-1 and assign a new ^mi-<id> to Copied task
+    const summary = await engine.sync();
+    expect(summary.createdRemote).toBe(1);
+    expect(summary.updatedRemote).toBe(0);
+    expect(provider.items.size).toBe(2);
+    expect(provider.items.get('orig-1')?.title).toBe('Original task');
+
+    const newRemote = Array.from(provider.items.values()).find(
+      (item) => item.id !== 'orig-1',
+    );
+    expect(newRemote?.title).toBe('Copied task');
+    expect(file.content).toContain('- [ ] Original task ^mi-orig-1');
+    expect(file.content).toContain(`- [ ] Copied task ^mi-${newRemote!.id}`);
   });
 });

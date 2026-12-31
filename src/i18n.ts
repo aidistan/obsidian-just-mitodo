@@ -70,6 +70,8 @@ const LOCALES = {
     dryRunDetailKeepLocal: 'Edited locally, deleted from the cloud → keep local',
     dryRunDetailKeepRemote:
       'Edited in the cloud, deleted locally → keep cloud version',
+    dryRunDetailDuplicateAnchor: (id: string) =>
+      `Duplicate ^mi-${id} anchor detected → split as a new cloud todo`,
     dryRunDetailRemoteNewer: (title: string) =>
       `Cloud version is newer → overwrite "${title}"`,
     dryRunDetailLocalNewer: (title: string) =>
@@ -128,6 +130,7 @@ const LOCALES = {
     settingDefaultTagName: 'Default tag for pulled tasks',
     settingDefaultTagDesc:
       'Optional tag (e.g. #inbox) appended to newly pulled tasks from Xiaomi Cloud.',
+    settingDefaultTagPlaceholder: '#inbox',
 
     // Sync scope settings
     settingCompletedScopeName: 'Completed tasks sync scope',
@@ -235,6 +238,8 @@ const LOCALES = {
     dryRunActionConflict: '同步冲突（保留最新修改）',
     dryRunDetailKeepLocal: '本地已修改且云端已删除 → 保留本地',
     dryRunDetailKeepRemote: '云端已修改且本地已删除 → 保留云端',
+    dryRunDetailDuplicateAnchor: (id: string) =>
+      `检测到重复锚点 ^mi-${id} → 拆分为新的云端待办`,
     dryRunDetailRemoteNewer: (title: string) =>
       `云端较新 → 覆盖「${title}」`,
     dryRunDetailLocalNewer: (title: string) =>
@@ -293,6 +298,7 @@ const LOCALES = {
     settingDefaultTagName: '默认附加标签',
     settingDefaultTagDesc:
       '新拉取的小米待办自动附加的标签（如 #inbox），留空则不附加。',
+    settingDefaultTagPlaceholder: '#inbox',
 
     // Sync scope settings
     settingCompletedScopeName: '已完成任务同步范围',

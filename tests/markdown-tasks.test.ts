@@ -262,4 +262,44 @@ describe('Markdown / Obsidian Tasks parser & lossless serializer', () => {
     });
     expect(patched[0]).toContain('🔁 every 3 months');
   });
+
+  it('replaces title cleanly without leftover fragments when metadata splits title or extra spaces exist', () => {
+    const content =
+      '- [ ] 买  牛奶 ⏫ 去超市 🛫 2026-04-01 📅 2026-05-01 ^mi-split1';
+    const doc = parseDocumentTasks(content);
+    const local = doc.tasks[0]!;
+    expect(local.title).toBe('买 牛奶 去超市');
+
+    const remote: RemoteTodoItem = {
+      id: 'split1',
+      tag: 'e2',
+      title: '买酸奶和面包',
+      completed: false,
+      completedAt: null,
+      dueAt: parseLocalDateTime('2026-05-02'),
+      firstRemindAt: parseLocalDateTime('2026-05-02'),
+      recurrence: 'weekly',
+      createdAt: parseLocalDateTime('2026-04-01')!,
+      updatedAt: parseLocalDateTime('2026-04-02')!,
+      subtasks: [],
+      notes: [],
+    };
+
+    const patched = patchLocalTaskLines(local, remote, {
+      taskFormat: 'emoji',
+      writeCreatedDate: true,
+      defaultTag: '#inbox',
+    });
+
+    expect(patched[0]).toContain('买酸奶和面包');
+    expect(patched[0]).not.toContain('买  牛奶');
+    expect(patched[0]).not.toContain('去超市');
+    expect(patched[0]).toContain('⏫');
+    expect(patched[0]).toContain('🛫 2026-04-01');
+    expect(patched[0]).toContain('📅 2026-05-02');
+    expect(patched[0]).toContain('🔁 every week');
+    expect(patched[0]).toContain('➕ 2026-04-01');
+    expect(patched[0]).toContain('#inbox');
+    expect(patched[0]?.endsWith('^mi-split1')).toBe(true);
+  });
 });

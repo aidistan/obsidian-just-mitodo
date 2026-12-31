@@ -335,12 +335,22 @@ export class ThreeWaySyncEngine {
       };
 
       const localById = new Map<string, ParsedLocalTask>();
-      const localNewTasks: ParsedLocalTask[] = [];
+      const localNewTasks: Array<{
+        task: ParsedLocalTask;
+        duplicatedFromId?: string;
+      }> = [];
       for (const task of doc.tasks) {
         if (task.miId) {
-          localById.set(task.miId, task);
+          if (localById.has(task.miId)) {
+            this.debugLog(
+              `[Sync] Duplicate anchor ^mi-${task.miId} at line ${task.lineStart + 1}; treating as new local task`,
+            );
+            localNewTasks.push({ task, duplicatedFromId: task.miId });
+          } else {
+            localById.set(task.miId, task);
+          }
         } else {
-          localNewTasks.push(task);
+          localNewTasks.push({ task });
         }
       }
 
@@ -397,10 +407,16 @@ export class ThreeWaySyncEngine {
         writeOpsCount += 1;
       };
 
-      // 3A. Push newly created local tasks (no mi:ID)
-      for (const local of localNewTasks) {
+      // 3A. Push newly created local tasks (no mi:ID or duplicate anchor split as new)
+      for (const { task: local, duplicatedFromId } of localNewTasks) {
         if (!local.title.trim()) continue;
-        actions.push({ type: 'create-remote', title: local.title });
+        actions.push({
+          type: 'create-remote',
+          title: local.title,
+          detail: duplicatedFromId
+            ? t('dryRunDetailDuplicateAnchor')(duplicatedFromId)
+            : undefined,
+        });
         if (dryRun) {
           summary.createdRemote += 1;
           continue;
