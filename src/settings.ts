@@ -31,6 +31,7 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
 
   display(): void {
     const { containerEl } = this;
+    const prevScrollTop = containerEl.scrollTop;
     containerEl.empty();
     this.draftTargetFilePath = this.plugin.settings.targetFilePath;
     this.draftSectionHeading = this.plugin.settings.sectionHeading;
@@ -231,37 +232,52 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
     // 3. Sync scope
     new Setting(containerEl).setName(t('secSyncScope')).setHeading();
 
-    new Setting(containerEl)
+    let completedSinceSetting: Setting | null = null;
+    const completedScopeSetting = new Setting(containerEl)
       .setName(t('settingCompletedScopeName'))
-      .setDesc(t('settingCompletedScopeDesc'))
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption('incomplete-only', t('scopeIncompleteOnly'))
-          .addOption('since-date', t('scopeSinceDate'))
-          .addOption('all', t('scopeAll'))
-          .setValue(this.plugin.settings.completedSyncScope)
-          .onChange(async (value) => {
-            this.plugin.settings.completedSyncScope =
-              value as CompletedSyncScope;
-            await this.plugin.savePluginData();
-            this.display();
-          }),
-      );
+      .setDesc(t('settingCompletedScopeDesc'));
 
-    if (this.plugin.settings.completedSyncScope === 'since-date') {
-      new Setting(containerEl)
-        .setName(t('settingCompletedSinceName'))
-        .setDesc(t('settingCompletedSinceDesc'))
-        .addText((text) =>
-          text
-            .setPlaceholder('2026-01-01')
-            .setValue(this.plugin.settings.completedSinceDate)
-            .onChange(async (value) => {
-              this.plugin.settings.completedSinceDate = value.trim();
-              await this.plugin.savePluginData();
-            }),
+    const syncCompletedSinceSetting = (): void => {
+      const shouldShow =
+        this.plugin.settings.completedSyncScope === 'since-date';
+      if (shouldShow && !completedSinceSetting) {
+        completedSinceSetting = new Setting(containerEl)
+          .setName(t('settingCompletedSinceName'))
+          .setDesc(t('settingCompletedSinceDesc'))
+          .addText((text) =>
+            text
+              .setPlaceholder('2026-01-01')
+              .setValue(this.plugin.settings.completedSinceDate)
+              .onChange(async (value) => {
+                this.plugin.settings.completedSinceDate = value.trim();
+                await this.plugin.savePluginData();
+              }),
+          );
+        completedScopeSetting.settingEl.insertAdjacentElement(
+          'afterend',
+          completedSinceSetting.settingEl,
         );
-    }
+      } else if (!shouldShow && completedSinceSetting) {
+        completedSinceSetting.settingEl.remove();
+        completedSinceSetting = null;
+      }
+    };
+
+    completedScopeSetting.addDropdown((dropdown) =>
+      dropdown
+        .addOption('incomplete-only', t('scopeIncompleteOnly'))
+        .addOption('since-date', t('scopeSinceDate'))
+        .addOption('all', t('scopeAll'))
+        .setValue(this.plugin.settings.completedSyncScope)
+        .onChange(async (value) => {
+          this.plugin.settings.completedSyncScope =
+            value as CompletedSyncScope;
+          await this.plugin.savePluginData();
+          syncCompletedSinceSetting();
+        }),
+    );
+
+    syncCompletedSinceSetting();
 
     new Setting(containerEl)
       .setName(t('settingDeleteCompletedName'))
@@ -390,5 +406,7 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
             await this.plugin.savePluginData();
           }),
       );
+
+    containerEl.scrollTop = prevScrollTop;
   }
 }
