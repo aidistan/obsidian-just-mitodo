@@ -9,7 +9,7 @@
 * **产品定位**：运行于 Obsidian 桌面端（Windows / macOS / Linux）与移动端（iOS / Android）的双向同步插件（`isDesktopOnly: false`），将**小米待办**与 Obsidian 中指定的**单一专属笔记**进行增量双向同步，并兼容 **Obsidian Tasks** 语法。
 * **核心边界**：
   * **支持**：双端新增/修改/完成状态切换/双向删除、主/子待办与备注、提醒日期/时分、5 类重复周期、创建时间、Dry-run 预览、双通道互备、Obsidian Keychain 安全存储。
-  * **不做（Non-Goals）**：不扫描全 Vault 任意笔记；不同步云端图片/语音二进制本体（仅附 `[含语音/图片]` 文本占位提示）；不替代 Obsidian Tasks 的查询与视图渲染。
+  * **不做（Non-Goals）**：不扫描全 Vault 任意笔记；不替代 Obsidian Tasks 的查询与视图渲染。
 
 ---
 
@@ -84,7 +84,6 @@ flowchart TB
 | **提醒日期** | `📅 YYYY-MM-DD` | `[due:: YYYY-MM-DD]` | 本地仅写纯日期以兼容 Tasks；同步按天精度比对，推送回小米时自动沿用远端/快照中保存的原提醒时分（仅在本地删除日期时清除提醒） |
 | **重复周期** | `🔁 every day/weekday/week/month/year` | `[repeat:: every day/weekday/week/month/year]` | 精确双向映射小米 5 类重复规则；Obsidian 自定义复杂规则原样保留 |
 | **创建时间** | `➕ YYYY-MM-DD` | `[created:: YYYY-MM-DD]` | 受 `writeCreatedDate` 开关控制（默认开启） |
-| **置顶 / 多媒体占位** | `#pinned` / `[含语音/图片]` | 同左 | 防重复追加，不下载二进制附件 |
 | **唯一标识** | `^mi-<id>` | `^mi-<id>` | 固定置于主任务行尾（Obsidian 原生 Block ID，Tasks 原生兼容；向后兼容旧 `<!-- mi:<id> -->`） |
 
 **私有元数据无损保留**：远端更新写回本地时采用局部 Token 替换，原样保留该行已有的优先级（`⏫`/`🔼`/`🔽` 或 `[priority:: ...]`）、开始/计划日期（`🛫`/`⏳` 或 `[start:: ...]`/`[scheduled:: ...]`）、自定义标签与双链。

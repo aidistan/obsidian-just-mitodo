@@ -59,6 +59,7 @@ tests/
 docs/
   design.md                  # 架构、三路合并规则、字段映射与设置规格（唯一事实来源）
   xiaomi-api.md              # 小米内部 API 协议规格、上游追踪与健康状态（唯一事实来源）
+  e2e-testing.md             # Obsidian CLI + Vitest 端到端测试指南（环境配置、运行方式与安全防护）
 ```
 
 ## 常用命令
@@ -70,7 +71,7 @@ pnpm install
 # 单元测试（Vitest）
 pnpm test
 
-# 端到端测试（本机 Vault / CLI 路径在 .env.local 配置，详见 tests/e2e/README.md）
+# 端到端测试（本机 Vault / CLI 路径在 .env.local 配置，详见 docs/e2e-testing.md）
 pnpm run test:e2e
 # 按需强制测试一次双通道完整扫码登录
 pnpm run test:e2e:login
@@ -91,4 +92,5 @@ node .agents/skills/xiaomi-api-scanner/scripts/probe.mjs
 - [README.md](./README.md)：面向用户与开发者的入口简介、安装与构建说明。
 - [docs/design.md](./docs/design.md)：系统架构、同步规则、字段映射与设置项的当前规格。
 - [docs/xiaomi-api.md](./docs/xiaomi-api.md)：小米 API 协议细节、上游开源基线与当前健康状态。
+- [docs/e2e-testing.md](./docs/e2e-testing.md)：E2E 端到端测试前置条件、环境变量、套件说明与日常账号安全防护。
 - 所有文档仅保留**当前最新状态**，历史变更记录统一由 `git` 管理。

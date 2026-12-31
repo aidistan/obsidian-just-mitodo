@@ -124,10 +124,6 @@ export function parseRemoteTodoRecord(
       ? (contentJson.entity as Record<string, unknown>)
       : contentJson;
 
-  const assets = Array.isArray(contentJson.assets) ? contentJson.assets : [];
-  const audioSize = asNumber(entity.audioFileSize, 0);
-  const hasMediaAttachment = assets.length > 0 || audioSize > 0;
-
   const statusLower = asString(raw.status).toLowerCase();
   const deleted = statusLower === 'deleted';
 
@@ -161,7 +157,6 @@ export function parseRemoteTodoRecord(
     updatedAt,
     subtasks,
     notes,
-    hasMediaAttachment,
     deleted,
     rawEntity: entity,
   };
@@ -192,9 +187,6 @@ export function buildFlatTodoRecordEnvelope(
     source: 0,
     localStatus: 0,
     serverStatus: 0,
-    audioFileField: '',
-    audioFileName: '',
-    audioFileSize: 0,
     id: 0,
     ...(existingEntity ?? {}),
   };
@@ -232,9 +224,6 @@ export function buildFlatTodoRecordEnvelope(
 
   return {
     type: 'entity',
-    contentJson: {
-      ...base,
-      assets: [],
-    },
+    contentJson: base,
   };
 }

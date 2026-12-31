@@ -175,6 +175,23 @@ export function snippetEnsureSafetyGuard(
   `;
 }
 
+export function snippetClearPendingTimers(pluginVar = 'p'): string {
+  return `
+    {
+      if (${pluginVar}) {
+        if (${pluginVar}.startupTimerId !== null && ${pluginVar}.startupTimerId !== undefined) {
+          window.clearTimeout(${pluginVar}.startupTimerId);
+          ${pluginVar}.startupTimerId = null;
+        }
+        if (${pluginVar}.debounceTimerId !== null && ${pluginVar}.debounceTimerId !== undefined) {
+          window.clearTimeout(${pluginVar}.debounceTimerId);
+          ${pluginVar}.debounceTimerId = null;
+        }
+      }
+    }
+  `;
+}
+
 export function snippetUninstallSafetyGuard(pluginVar = 'p'): string {
   return `
     {
@@ -222,6 +239,8 @@ export async function initializeE2eSafetyBaseline(
       while (p.syncEngine.isSyncing() && Date.now() < _idleDeadline) {
         await new Promise((r) => setTimeout(r, 50));
       }
+
+      ${snippetClearPendingTimers('p')}
 
       ${SNIPPET_INIT_SAFETY_STORE}
       const baselinePluginData = {
@@ -378,6 +397,8 @@ export async function runGracefulTeardownInObsidian(
       let restoredPluginData = false;
 
       if (p) {
+        ${snippetClearPendingTimers('p')}
+
         const _idleDeadline = Date.now() + 15000;
         while (p.syncEngine.isSyncing() && Date.now() < _idleDeadline) {
           await new Promise((r) => setTimeout(r, 50));
@@ -428,6 +449,12 @@ export async function runGracefulTeardownInObsidian(
           }
         }
 
+        // 1b. Brief settle window when fallback deletions occurred so cross-endpoint
+        //     caches (HyperConnect <-> WebCookie) can replicate before audit
+        if (cleaned.length > 0) {
+          await new Promise((r) => setTimeout(r, 600));
+        }
+
         // 2. Uninstall runtime write-protection guard
         ${snippetUninstallSafetyGuard('p')}
 
@@ -461,24 +488,49 @@ export async function runGracefulTeardownInObsidian(
         }
 
         // 5. Post-run snapshot verification for all baselined providers
+        //    (with brief convergence retries for cross-channel eventual consistency)
         const baselines = (_safety && _safety.baselineSnapshots) || {};
+        const retryDelaysMs = [800, 1500];
         for (const [provName, target] of entries) {
           const baseline = baselines[provName];
           if (!Array.isArray(baseline) || !target || !target.isAuthenticated()) continue;
           try {
-            const res = await target.fetchChanges(null);
-            const activeItems = (res.items || []).filter((item) => !item.deleted);
-            const current = activeItems
-              .filter((item) => !_e2eRegex.test(item.title || ''))
-              .map((item) => ({
+            let current = [];
+            let remainingE2e = [];
+            for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+              const res = await target.fetchChanges(null);
+              const activeItems = (res.items || []).filter((item) => !item.deleted);
+              current = activeItems
+                .filter((item) => !_e2eRegex.test(item.title || ''))
+                .map((item) => ({
+                  id: item.id,
+                  title: item.title,
+                  completed: Boolean(item.completed),
+                }))
+                .sort((a, b) => a.id.localeCompare(b.id));
+              const remainingItems = activeItems.filter((item) =>
+                _e2eRegex.test(item.title || ''),
+              );
+              remainingE2e = remainingItems.map((item) => ({
                 id: item.id,
                 title: item.title,
-                completed: Boolean(item.completed),
-              }))
-              .sort((a, b) => a.id.localeCompare(b.id));
-            const remainingE2e = activeItems
-              .filter((item) => _e2eRegex.test(item.title || ''))
-              .map((item) => ({ id: item.id, title: item.title }));
+              }));
+
+              if (remainingItems.length === 0 || attempt === retryDelaysMs.length) {
+                break;
+              }
+
+              for (const item of remainingItems) {
+                try {
+                  await target.deleteTodo(item.id, item.tag);
+                  cleaned.push({ provider: provName, id: item.id, title: item.title });
+                } catch {
+                  // will re-check on next convergence attempt
+                }
+              }
+              await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
+            }
+
             snapshotChecks.push({
               provider: provName,
               baseline,

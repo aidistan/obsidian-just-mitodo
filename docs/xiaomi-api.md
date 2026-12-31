@@ -60,13 +60,13 @@
 | 操作 | 方法与路径 | 参数（自动加密 + 签名） | 关键避坑 |
 | :--- | :--- | :--- | :--- |
 | 增量/全量拉取 | `GET /mic/todo/pc/v1/user/records` | `limit=100`、`syncToken`（可选） | `syncToken` 须原样传回服务端下发的完整 JSON 串，传裸 `obj` 报 `10008` |
-| 创建待办 | `POST /mic/todo/pc/v1/user/records` | `record`（Form 提交） | 发送时 `contentJson` 须为**扁平结构**（`{...entity字段, assets: []}`），嵌套发送报 `10008`；接收回包为嵌套结构（`contentJson.entity`） |
+| 创建待办 | `POST /mic/todo/pc/v1/user/records` | `record`（Form 提交） | 发送时 `contentJson` 须为**扁平结构**（直接展开 entity 字段），嵌套发送报 `10008`；接收回包为嵌套结构（`contentJson.entity`） |
 | 更新待办 | `POST /mic/todo/pc/v1/user/records/{id}/update` | `eTag`、`record` | `update` 后 `eTag` 会与 `id` 分叉，须传最新同步/回包的 `eTag` |
 | 删除待办 | `POST /mic/todo/pc/v1/user/records/{id}/delete` | `eTag` | 传错 `eTag` 会返回 `code: 0` 但服务端静默不删 |
 
 - **提醒与重复枚举**：`remindType=2` 当且仅当 `remindTime > 0`（否则 `0`）；`remindRepeatType`：`0`=不重复、`1`=每天、`2`=每周、`3`=工作日、`7`=每月、`8`=每年。
 - **删除判定红线**：仅外层 `record.status === "deleted"` 表示云端已删除；**严禁把 `entity.localStatus === 2` 当作已删除**（在小米手机端本地数据库状态机中 `localStatus = 2` 表示「已同步」，误判会导致过滤掉所有手机端正常待办）。
-- **必填默认值**：发送实体须补齐 `listType`、`content`、`plainText`、`isFinish`、`markFinishTime`、`customSortId`(1048576)、`createTime`、`lastModifiedTime`、`inputType`、`expireTime`、`hideType`、`folderId`、`colorLabel`、`source`、`localStatus`、`serverStatus`、`audioFileField`、`audioFileName`、`audioFileSize`、`id`。
+- **必填默认值**：发送实体须补齐 `listType`、`content`、`plainText`、`isFinish`、`markFinishTime`、`customSortId`(1048576)、`createTime`、`lastModifiedTime`、`inputType`、`expireTime`、`hideType`、`folderId`、`colorLabel`、`source`、`localStatus`、`serverStatus`、`id`。
 
 ---
 

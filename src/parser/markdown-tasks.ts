@@ -432,14 +432,6 @@ export function formatRemoteTaskLines(
   const checkbox = remote.completed ? '[x]' : '[ ]';
   const parts: string[] = [`- ${checkbox} ${remote.title.trim()}`];
 
-  if (remote.hasMediaAttachment && !remote.title.includes('[含语音/图片]')) {
-    parts.push('[含语音/图片]');
-  }
-
-  if (remote.pinned && !remote.title.includes('#pinned')) {
-    parts.push('#pinned');
-  }
-
   const normalizedTag = normalizeDefaultTag(options.defaultTag);
   if (normalizedTag && !hasTagToken(remote.title, normalizedTag)) {
     parts.push(normalizedTag);

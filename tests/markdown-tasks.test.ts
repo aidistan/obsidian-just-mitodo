@@ -234,9 +234,8 @@ describe('Markdown / Obsidian Tasks parser & lossless serializer', () => {
     ).toBe('- [ ] 旧任务 ^mi-42');
   });
 
-  it('preserves custom Obsidian-only recurrence and avoids duplicating media/pinned markers', () => {
-    const md =
-      '- [ ] 季度复盘 [含语音/图片] #pinned 🔁 every 3 months ^mi-3003';
+  it('preserves custom Obsidian-only recurrence when patching local tasks', () => {
+    const md = '- [ ] 季度复盘 🔁 every 3 months ^mi-3003';
     const doc = parseDocumentTasks(md);
     const local = doc.tasks[0]!;
     expect(local.recurrence).toBeNull();
@@ -244,7 +243,7 @@ describe('Markdown / Obsidian Tasks parser & lossless serializer', () => {
     const remote: RemoteTodoItem = {
       id: '3003',
       tag: 'v1',
-      title: '季度复盘 [含语音/图片] #pinned',
+      title: '季度复盘',
       completed: false,
       completedAt: null,
       dueAt: null,
@@ -254,8 +253,6 @@ describe('Markdown / Obsidian Tasks parser & lossless serializer', () => {
       updatedAt: parseLocalDateTime('2026-12-20')!,
       subtasks: [],
       notes: [],
-      hasMediaAttachment: true,
-      pinned: true,
     };
 
     const patched = patchLocalTaskLines(local, remote, {
@@ -264,13 +261,5 @@ describe('Markdown / Obsidian Tasks parser & lossless serializer', () => {
       defaultTag: '',
     });
     expect(patched[0]).toContain('🔁 every 3 months');
-
-    const formatted = formatRemoteTaskLines(remote, {
-      taskFormat: 'emoji',
-      writeCreatedDate: false,
-      defaultTag: '',
-    });
-    expect(formatted[0]?.match(/\[含语音\/图片\]/g)?.length).toBe(1);
-    expect(formatted[0]?.match(/#pinned/g)?.length).toBe(1);
   });
 });

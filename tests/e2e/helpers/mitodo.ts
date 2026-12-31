@@ -12,6 +12,7 @@ import type {
 import { SANDBOX_ROOT } from './obsidian';
 import {
   captureProviderBaselineIfMissing,
+  snippetClearPendingTimers,
   snippetEnsureSafetyGuard,
 } from './safety';
 
@@ -554,6 +555,7 @@ export async function withIsolatedPluginSession<T>(
       ${SNIPPET_CLOSE_MODALS}
       ${SNIPPET_ENSURE_PLUGIN}
       ${snippetEnsureSafetyGuard('p')}
+      ${snippetClearPendingTimers('p')}
       ${snippetWaitSyncIdle(15_000)}
       const snapshot = {
         settings: JSON.parse(JSON.stringify(p.settings)),
@@ -588,6 +590,7 @@ export async function withIsolatedPluginSession<T>(
           ${SNIPPET_CLOSE_MODALS}
           const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
           if (!p) return true;
+          ${snippetClearPendingTimers('p')}
           ${snippetWaitSyncIdle(15_000)}
 
           const prefixes = ${cleanupPrefixesLiteral};

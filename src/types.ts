@@ -32,8 +32,6 @@ export interface RemoteTodoItem {
   updatedAt: number;
   subtasks: RemoteSubtaskItem[];
   notes: string[];
-  pinned?: boolean;
-  hasMediaAttachment?: boolean;
   deleted?: boolean;
   rawEntity?: Record<string, unknown>;
 }
