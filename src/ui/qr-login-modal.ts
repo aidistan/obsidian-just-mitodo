@@ -1,6 +1,6 @@
 import { App, Modal, Notice } from 'obsidian';
 import { t } from '../i18n';
-import type { QrLoginSession } from '../providers/xiaomi-auth';
+import type { QrLoginSession } from '../providers/auth';
 
 export interface QrLoginFlow<TCreds> {
   init: () => Promise<QrLoginSession>;

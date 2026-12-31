@@ -20,7 +20,7 @@
 | 测试层级 | 运行方式 | 验证目标与边界 | 必补测试的典型改动 |
 | :--- | :--- | :--- | :--- |
 | **文档对齐** | `pnpm run test:docs`（含在 `pnpm test` 中） | 规格文档与代码契约一致性、防死链、防凭据泄露 | 新增/修改配置项、命令、测试文件或文档路径 |
-| **单元测试** | `pnpm run test:unit`（含在 `pnpm test` 中） | 纯逻辑、加解密、Markdown 双格式解析、三路合并决策、配置往返与快照升级、认证续签与安全守卫（离线快速，不依赖 Obsidian 进程） | 几乎所有 `src/` 逻辑改动、配置新增/修改、缺陷修复 |
+| **单元测试** | `pnpm run test:unit`（含在 `pnpm test` 中） | 纯逻辑、加解密、分帧解码、Markdown 双格式解析与无损局部替换、三路合并策略/规划/引擎、配置往返与快照升级、认证续签、调度器与安全守卫（离线快速，不依赖 Obsidian 进程） | 几乎所有 `src/` 逻辑改动、配置新增/修改、缺陷修复 |
 | **E2E 端到端测试** | `pnpm run test:e2e` | 真实 Obsidian 桌面端插件加载、命令注册、设置页与弹窗交互、双通道真实云端读写闭环 | 插件入口/命令/设置页/弹窗改动、双通道同步与切换逻辑、发版前回归 |
 | **线上 API 探活** | `node .agents/skills/xiaomi-api-scanner/scripts/probe.mjs` | 验证小米云端接口线上可用性与上游协议演进（详见 [xiaomi-api.md](./xiaomi-api.md)） | 小米协议报错、上游 SDK 更新、周期性健康巡检 |
 
@@ -28,32 +28,43 @@
 
 ## 二、单元测试规范与模块映射
 
-常规单元测试位于 `tests/unit/`，基于 Vitest 运行（配置文件 [vitest.unit.config.ts](../vitest.unit.config.ts)，已自动排除 `tests/e2e/**`），使用轻量 Mock [tests/__mocks__/obsidian.ts](../tests/__mocks__/obsidian.ts) 模拟 Obsidian 运行时 API（`requestUrl`、`Notice`、`Modal`、`Platform`、`getLanguage` 等）。
+常规单元测试位于 `test/unit/`，目录结构与 `src/` 严格镜像，基于 Vitest 运行（配置文件 [vitest.unit.config.ts](../vitest.unit.config.ts)，已自动排除 `test/e2e/**`），使用轻量 Mock [test/mocks/obsidian.ts](../test/mocks/obsidian.ts) 模拟 Obsidian 运行时 API（`requestUrl`、`normalizePath`、`getLanguage`、`Platform` 等），共享内存夹具位于 `test/unit/helpers/`。
 
 ### 现有单元测试套件清单
 
-| 测试文件 | 核心覆盖范围与对应模块 |
+| 测试文件（`test/unit/` 下） | 核心覆盖范围与对应模块 |
 | :--- | :--- |
-| `auth-refresh.test.ts` | 双通道（`HyperConnect` / `WebCookie`）扫码登录、`deviceId`/`passToken` 严格隔离、UA 持久化与遇 `401` 静默续签（`src/providers/xiaomi-auth.ts`） |
-| `credentials.test.ts` | Keychain 凭据读写、双通道隔离、`Set-Cookie`（兼容 `string` 与 `string[]`）解析与 Cookie 校验（`src/credentials.ts`） |
-| `crypto.test.ts` | Web Crypto AES-CBC 加解密、SHA-1 签名、十六进制分帧响应解码与雪花大整数防精度丢失（`src/crypto.ts`） |
-| `e2e-safety.test.ts` | E2E 运行时写保护守卫、白名单拦截与运行前后快照审计逻辑（`tests/e2e/helpers/safety.ts`） |
-| `markdown-tasks.test.ts` | Emoji / Dataview 双格式解析与无损局部替换、行尾 `^mi-<id>` 与旧 `<!-- mi:<id> -->` 迁移、子待办/备注与私有元数据保留（`src/parser/markdown-tasks.ts`） |
-| `sync-engine.test.ts` | 三路合并矩阵、并发冲突（Last-Write-Wins）、已完成范围回填、目标缺失保护、配置全路径重排与旧快照升级、防重入/重试退避（`src/sync/engine.ts`） |
-| `webcookie.test.ts` | WebCookie 凭据解析与原生 `/todo/v1/user/records` CRUD、`previousETag`/`prevETag` 与冲突重试（`src/providers/webcookie.ts`、`src/providers/todo-record.ts`） |
+| `markdown/tokens.test.ts` | 日期/时间解析、Emoji & Dataview 双格式 Token 格式化、5 类重复周期解析、`defaultTag` 规范化与标题清洗（`src/markdown/tokens.ts`） |
+| `markdown/parser.test.ts` | 双格式任务树、子待办/备注、YAML Frontmatter 与 `sectionHeading` 区块边界、按天精度内容哈希（`src/markdown/parser.ts`） |
+| `markdown/writer.test.ts` | 新任务双格式输出、无损局部 Patch、跨格式 Reformat、自定义重复规则保留、标题防残留替换与 `applyLineEdits`（`src/markdown/writer.ts`） |
+| `sync/policy.test.ts` | 路径/标题规范化、已完成范围判定与放宽矩阵、防误删基线重置与旧快照回填判定、提醒时分与 `createdAt` 保留（`src/sync/policy.ts`） |
+| `sync/planner.test.ts` | 三路合并全矩阵、并发冲突（Last-Write-Wins）、修改-删除双向冲突、重复 `^mi-<id>` 拆分、已完成保护与配置全路径重排（`src/sync/planner.ts`） |
+| `sync/retry.test.ts` | `AuthExpiredError` 不重试、`429`/`5xx`/网络错误指数退避重试（`src/sync/retry.ts`） |
+| `sync/engine.test.ts` | 三路合并引擎编排：双向 CRUD、`dryRun` 无副作用、自写入防回环、路径/标题往返防误删、配置完整往返、旧快照升级回填与部分失败重试（`src/sync/engine.ts`） |
+| `providers/crypto.test.ts` | Web Crypto AES-128/256-CBC 加解密、非法密钥长度抛错、SHA-1 签名、`generateDeviceId`、`deriveUDevId` 与 `simpleHash`（`src/providers/crypto.ts`） |
+| `providers/framing.test.ts` | `&&&START&&&` 前缀剥离、十六进制分帧响应解码、`@json:`/加密体解码与雪花大整数防精度丢失 JSON 解析（`src/providers/framing.ts`） |
+| `providers/record-codec.test.ts` | 原生小米待办记录与 `subTodoEntities` JSON 编解码、备注/提醒/5 类重复周期枚举、`localStatus=2` 非删除、folder 过滤与 `createTime` 保留（`src/providers/record-codec.ts`） |
+| `providers/auth.test.ts` | 双通道（`HyperConnect` / `WebCookie`）扫码登录、`deviceId`/`passToken` 严格隔离、`Set-Cookie`（兼容 `string` 与 `string[]`）与遇 `401` 静默续签（`src/providers/auth.ts`） |
+| `providers/hyperconnect.test.ts` | 主力通道 `redirectHost` 多跳持久化、分帧加密拉取、雪花大整数、扁平 `contentJson` 加密上传、`eTag` 冲突重试与错误码识别（`src/providers/hyperconnect.ts`） |
+| `providers/webcookie.test.ts` | 备用通道原生 `/todo/v1/user/records` CRUD、`previousETag`/`prevETag` 与冲突重试、`Set-Cookie` 刷新捕获、UA 复用与 `createdAt` 保留（`src/providers/webcookie.ts`） |
+| `obsidian/credentials.test.ts` | Keychain 凭据读写、双通道隔离、Cookie 解析/合并与 UID 脱敏（`src/obsidian/credentials.ts`） |
+| `obsidian/tasks-format.test.ts` | Obsidian Tasks 插件格式探测（Emoji、Dataview、未知值、未安装与损坏 JSON 降级）（`src/obsidian/tasks-format.ts`） |
+| `obsidian/scheduler.test.ts` | 启动延迟、定时轮询启停、编辑防抖合并与取消、认证失效暂停与 `dispose` 清理（`src/obsidian/scheduler.ts`） |
+| `i18n.test.ts` | 中英文词典键名完全对齐与 `zh*`/非中文语言回退逻辑（`src/i18n.ts`） |
+| `e2e-safety.test.ts` | E2E 运行时写保护守卫、白名单拦截与运行前后快照审计逻辑（`test/e2e/helpers/safety.ts`） |
 
 ### 强制测试设计要求
 
 1. **配置全路径与往返覆盖**：凡涉及开关或枚举型配置（如 `writeCreatedDate`、`defaultTag`、`completedSyncScope`、Tasks `Emoji ↔ Dataview` 格式），单元测试必须覆盖**完整状态往返**（如 `开 → 关 → 开`、`A → B → A`）以及「新增写入 / 远端更新 / 无变更重排」三条路径，禁止仅测试空态首次同步。
 2. **存量旧快照升级自检**：修改 `SyncState` / `SyncRecordSnapshot` 字段或依赖远端新字段时，必须补充「旧版快照缺失新字段 + 非空 `syncTag` 增量返回空变更」用例，验证自动降级全量回填生效。
 3. **Obsidian 运行时差异模拟**：涉及 `requestUrl` 响应头解析的测试须同时覆盖 `set-cookie` 为 `string` 与 `string[]` 及大小写差异的场景。
-4. **Mock 边界约束**：`tests/__mocks__/obsidian.ts` 仅模拟 Obsidian 宿主接口契约，禁止在 Mock 中塞入业务逻辑；新增单测套件后必须同步更新上表（`pnpm run test:docs` 会自动校验）。
+4. **Mock 边界约束**：`test/mocks/obsidian.ts` 仅模拟 Obsidian 宿主接口契约，禁止在 Mock 中塞入业务逻辑；新增单测套件后必须同步更新上表（`pnpm run test:docs` 会自动校验）。
 
 ---
 
 ## 三、E2E 端到端测试指南
 
-[`tests/e2e/`](../tests/e2e/) 目录包含基于 **Obsidian CLI（v1.12+）+ Vitest + `obsidian-e2e`** 的端到端测试用例，用于在真实运行的 Obsidian 桌面端中验证 `just-mitodo` 插件的加载、命令注册与运行时行为。
+[`test/e2e/`](../test/e2e/) 目录包含基于 **Obsidian CLI（v1.12+）+ Vitest + `obsidian-e2e`** 的端到端测试用例，用于在真实运行的 Obsidian 桌面端中验证 `just-mitodo` 插件的加载、命令注册与运行时行为。
 
 ### 前置条件
 
@@ -86,7 +97,10 @@
 - `auth-login.e2e.test.ts`：双通道（HyperConnect & WebCookie）按需登录门禁、二维码弹窗真实拉取与渲染、WebCookie 粘贴弹窗校验、`data.json` 无凭据泄露校验。
 - `smoke.e2e.test.ts`：插件加载与启用、重载零运行时报错、核心命令注册与 `reset-sync-state` 验证。
 - `sync-providers.e2e.test.ts`：HyperConnect 与 WebCookie 双通道对称双向 CRUD 闭环，以及跨通道切换（自动清 `syncTag`）与一致性验证。
-- `sync-features.e2e.test.ts`：字段双向映射与私有元数据无损保留、Dry-Run 预览弹窗交互、`sectionHeading`/`defaultTag`/`writeCreatedDate`/`deleteRemoteCompleted` 配置、编辑防抖与 5 秒自写入防回环、设置页 UI 联动。
+- `sync-fields.e2e.test.ts`：字段双向映射（子待办/备注/截止日期/重复周期）、远端更新时私有元数据无损保留、增量推送本地修改时保留云端 `createTime` 与快照 `createdAt`。
+- `sync-config.e2e.test.ts`：`sectionHeading` 区块隔离、`defaultTag`/`writeCreatedDate`/`deleteRemoteCompleted`、切换 `targetFilePath`/`sectionHeading` 与目标缺失防误删、放宽已完成范围自动全量回填与收窄保留。
+- `sync-ui.e2e.test.ts`：Dry-Run 预览弹窗执行同步与设置页控件联动（含通道切换清 `syncTag`）。
+- `sync-scheduler.e2e.test.ts`：编辑防抖自动同步与自写入 5 秒防回环抑制。
 
 ### 运行 E2E 测试
 
@@ -107,8 +121,8 @@ OBSIDIAN_VAULT=my-test-vault OBSIDIAN_BIN=/opt/Obsidian/obsidian-cli pnpm run te
 ### 自动启动与日常账号安全防护
 
 - **自动检测与拉起 Obsidian**：`globalSetup` 会先检测目标 `OBSIDIAN_VAULT` 是否已打开并可由 CLI 连接；若未打开，会自动通过 `obsidian://open?vault=<vault>` URI 拉起目标 Vault 并等待就绪。仅当本次由 E2E 自动拉起时，测试结束后会通过 CLI 对目标 Vault 执行 `window.close()` 关闭测试窗口（不误杀正在运行的主力 Vault）；若原本已打开，则保持运行。
-- **沙盒隔离**：E2E 测试使用独立沙盒目录 `__obsidian_e2e__`（定义于 [tests/e2e/helpers/obsidian.ts](../tests/e2e/helpers/obsidian.ts)），每个用例结束后自动清理沙盒临时文件并恢复插件 `settings` 与 `syncState`。
-- **日常待办双保险防护（[tests/e2e/helpers/safety.ts](../tests/e2e/helpers/safety.ts)）**：
+- **沙盒隔离**：E2E 测试使用独立沙盒目录 `__obsidian_e2e__`（定义于 [test/e2e/helpers/obsidian.ts](../test/e2e/helpers/obsidian.ts)），每个用例结束后自动清理沙盒临时文件并恢复插件 `settings` 与 `syncState`。
+- **日常待办双保险防护（[test/e2e/helpers/safety.ts](../test/e2e/helpers/safety.ts)）**：
   - **运行时写保护守卫**：E2E 期间拦截 `hyperConnectProvider` / `webCookieProvider` 的 `createTodo` / `updateTodo` / `deleteTodo`，仅允许操作标题匹配 `[E2E-<label>-<ts>-<rand>]` 或本次新建 ID 白名单的待办，越权操作直接拦截报错。
   - **运行前后快照校验**：启动前（及首次扫码登录后）记录远端非 `[E2E-...]` 日常待办的 `id`、`title`、`completed` 基线快照；测试结束清理完成后重新比对，发现任何意外变更或残留待办未删净时打印详细 diff 并返回非零退出码。
 - **Graceful Shutdown 兜底清理**：
@@ -125,5 +139,5 @@ OBSIDIAN_VAULT=my-test-vault OBSIDIAN_BIN=/opt/Obsidian/obsidian-cli pnpm run te
 1. **站内相对链接校验**：验证全仓库所有 `.md` 文件中的站内相对路径链接指向真实存在的文件或目录。
 2. **设置项规格对齐**：验证 `src/types.ts` 中 `DEFAULT_SETTINGS` 的全部配置键名均已记录在 [design.md](./design.md)。
 3. **命令 ID 规格对齐**：验证 `src/main.ts` 注册的全部命令 ID 均已记录在 [design.md](./design.md)。
-4. **测试套件清单对齐**：验证 `tests/unit/**/*.test.ts` 与 `tests/e2e/*.e2e.test.ts` 全部测试文件名均已登记在本文档。
+4. **测试套件清单对齐**：验证 `test/unit/**/*.test.ts` 与 `test/e2e/*.e2e.test.ts` 全部测试套件均已登记在本文档。
 5. **敏感凭据防泄露**：扫描全仓库 `.md` 文件，拦截疑似真实 `serviceToken`、`ssecurity`、`passToken` 或 `i.mi.com_ph` 明文泄露。

@@ -19,14 +19,14 @@
 
 ```mermaid
 flowchart TB
-    UI[命令面板 / 设置页 / 定时与防抖调度] --> Engine[ThreeWaySyncEngine 三路合并引擎]
-    Engine --> Parser[markdown-tasks 无损解析与局部替换器]
-    Parser --> Vault[Obsidian 专属文件 MiTodo.md]
+    UI[src/main.ts / src/ui/* / src/obsidian/scheduler.ts] --> Engine[src/sync/* 三路合并引擎]
+    Engine --> Markdown[src/markdown/* 无损解析与局部替换器]
+    Markdown --> Vault[src/obsidian/vault-adapter.ts / MiTodo.md]
     Engine --> State[同步基线快照 data.json]
-    Engine --> Provider[TodoProvider 抽象接口]
+    Engine --> Provider[src/providers/provider.ts 抽象接口]
     Provider --> P1[主力通道: HyperConnectProvider]
     Provider --> P2[备用通道: WebCookieProvider]
-    P1 --> Keychain[CredentialStore / Keychain]
+    P1 --> Keychain[src/obsidian/credentials.ts / Keychain]
     P2 --> Keychain
 ```
 

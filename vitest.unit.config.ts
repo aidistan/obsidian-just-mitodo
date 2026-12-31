@@ -4,11 +4,11 @@ import { configDefaults, defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: {
     alias: {
-      obsidian: path.resolve(import.meta.dirname, 'tests/__mocks__/obsidian.ts'),
+      obsidian: path.resolve(import.meta.dirname, 'test/mocks/obsidian.ts'),
     },
   },
   test: {
-    include: ['tests/unit/**/*.test.ts'],
-    exclude: [...configDefaults.exclude, 'tests/e2e/**'],
+    include: ['test/unit/**/*.test.ts'],
+    exclude: [...configDefaults.exclude, 'test/e2e/**'],
   },
 });

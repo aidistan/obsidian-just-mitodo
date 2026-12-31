@@ -1,19 +1,22 @@
 import { normalizePath, Notice, Plugin, TFile } from 'obsidian';
-import { CredentialStore } from './credentials';
 import { t } from './i18n';
-import { detectTasksPluginFormat } from './parser/tasks-format';
+import { CredentialStore } from './obsidian/credentials';
+import { SyncScheduler } from './obsidian/scheduler';
+import { detectTasksPluginFormat } from './obsidian/tasks-format';
+import { ObsidianVaultFileAdapter } from './obsidian/vault-adapter';
 import { HyperConnectProvider } from './providers/hyperconnect';
 import { AuthExpiredError, type TodoProvider } from './providers/provider';
 import { WebCookieProvider } from './providers/webcookie';
-import { JustMiTodoSettingTab } from './settings';
-import { ThreeWaySyncEngine, type TargetFileAdapter } from './sync/engine';
+import { ThreeWaySyncEngine } from './sync/engine';
 import {
-  DEFAULT_SETTINGS,
-  DEFAULT_SYNC_STATE,
   isCompletedScopeWidened,
   normalizeCompletedSinceDate,
   normalizeSectionHeading,
   normalizeTargetFilePath,
+} from './sync/policy';
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_SYNC_STATE,
   type CompletedSyncScope,
   type PluginPersistedData,
   type PluginSettings,
@@ -23,6 +26,7 @@ import {
 } from './types';
 import { DryRunModal } from './ui/dry-run-modal';
 import { QrLoginModal } from './ui/qr-login-modal';
+import { JustMiTodoSettingTab } from './ui/settings-tab';
 import { WebCookieModal } from './ui/web-cookie-modal';
 
 export default class JustMiTodoPlugin extends Plugin {
@@ -32,11 +36,7 @@ export default class JustMiTodoPlugin extends Plugin {
   hyperConnectProvider!: HyperConnectProvider;
   webCookieProvider!: WebCookieProvider;
   private syncEngine!: ThreeWaySyncEngine;
-
-  private periodicTimerId: number | null = null;
-  private debounceTimerId: number | null = null;
-  private startupTimerId: number | null = null;
-  private authPaused = false;
+  private scheduler!: SyncScheduler;
 
   async onload(): Promise<void> {
     await this.loadPluginData();
@@ -61,37 +61,10 @@ export default class JustMiTodoPlugin extends Plugin {
       (msg) => this.debugLog(msg),
     );
 
-    const fileAdapter: TargetFileAdapter = {
-      read: async () => {
-        const path = normalizePath(this.settings.targetFilePath || 'MiTodo.md');
-        const abstractFile = this.app.vault.getAbstractFileByPath(path);
-        if (abstractFile instanceof TFile) {
-          const content = await this.app.vault.read(abstractFile);
-          return {
-            content,
-            mtime: abstractFile.stat.mtime,
-            exists: true,
-          };
-        }
-        return { content: '', mtime: Date.now(), exists: false };
-      },
-      write: async (content: string) => {
-        const path = normalizePath(this.settings.targetFilePath || 'MiTodo.md');
-        const existing = this.app.vault.getAbstractFileByPath(path);
-        if (existing instanceof TFile) {
-          await this.app.vault.modify(existing, content);
-          return;
-        }
-        const slashIdx = path.lastIndexOf('/');
-        if (slashIdx > 0) {
-          const folderPath = path.slice(0, slashIdx);
-          if (!this.app.vault.getAbstractFileByPath(folderPath)) {
-            await this.app.vault.createFolder(folderPath);
-          }
-        }
-        await this.app.vault.create(path, content);
-      },
-    };
+    const fileAdapter = new ObsidianVaultFileAdapter(
+      this.app,
+      () => this.settings.targetFilePath,
+    );
 
     this.syncEngine = new ThreeWaySyncEngine(
       fileAdapter,
@@ -104,6 +77,14 @@ export default class JustMiTodoPlugin extends Plugin {
       },
       (msg) => this.debugLog(msg),
       async () => (await detectTasksPluginFormat(this.app)).format,
+    );
+
+    this.scheduler = new SyncScheduler(
+      () => this.settings,
+      () => this.getActiveProvider().isAuthenticated(),
+      () => {
+        void this.runSync(false);
+      },
     );
 
     // Commands
@@ -145,7 +126,8 @@ export default class JustMiTodoPlugin extends Plugin {
     // Edit debounce listener
     this.registerEvent(
       this.app.vault.on('modify', (file) => {
-        if (!this.settings.debounceSyncEnabled || this.authPaused) return;
+        if (!this.settings.debounceSyncEnabled || this.scheduler.isAuthPaused())
+          return;
         if (!(file instanceof TFile)) return;
         const targetPath = normalizePath(
           this.settings.targetFilePath || 'MiTodo.md',
@@ -158,49 +140,21 @@ export default class JustMiTodoPlugin extends Plugin {
 
     // Startup sync & periodic timer
     this.app.workspace.onLayoutReady(() => {
-      this.refreshPeriodicTimer();
-
-      if (
-        this.settings.syncOnStartup &&
-        this.getActiveProvider().isAuthenticated()
-      ) {
-        const delayMs = Math.max(0, this.settings.startupDelaySeconds) * 1000;
-        this.startupTimerId = window.setTimeout(() => {
-          this.startupTimerId = null;
-          void this.runSync(false);
-        }, delayMs);
-      }
+      this.scheduler.refreshPeriodic();
+      this.scheduler.scheduleStartup();
     });
   }
 
   onunload(): void {
-    if (this.periodicTimerId !== null) {
-      window.clearInterval(this.periodicTimerId);
-      this.periodicTimerId = null;
-    }
-    if (this.debounceTimerId !== null) {
-      window.clearTimeout(this.debounceTimerId);
-      this.debounceTimerId = null;
-    }
-    if (this.startupTimerId !== null) {
-      window.clearTimeout(this.startupTimerId);
-      this.startupTimerId = null;
-    }
+    this.scheduler?.dispose();
   }
 
   refreshPeriodicTimer(): void {
-    if (this.periodicTimerId !== null) {
-      window.clearInterval(this.periodicTimerId);
-      this.periodicTimerId = null;
-    }
-    if (!this.settings.autoSyncEnabled) return;
-    const intervalMs =
-      Math.max(1, this.settings.autoSyncIntervalMinutes) * 60_000;
-    this.periodicTimerId = window.setInterval(() => {
-      if (!this.authPaused && this.getActiveProvider().isAuthenticated()) {
-        void this.runSync(false);
-      }
-    }, intervalMs);
+    this.scheduler?.refreshPeriodic();
+  }
+
+  clearPendingTimers(): void {
+    this.scheduler?.clearPendingTimers();
   }
 
   getActiveProvider(): TodoProvider {
@@ -213,7 +167,7 @@ export default class JustMiTodoPlugin extends Plugin {
     if (this.settings.provider === provider) return;
     this.settings.provider = provider;
     this.syncState.syncTag = null;
-    this.authPaused = false;
+    this.scheduler.resumeAuth();
     await this.savePluginData();
   }
 
@@ -237,11 +191,7 @@ export default class JustMiTodoPlugin extends Plugin {
 
     this.settings.targetFilePath = nextFilePath;
     this.settings.sectionHeading = nextSectionHeading;
-
-    if (this.debounceTimerId !== null) {
-      window.clearTimeout(this.debounceTimerId);
-      this.debounceTimerId = null;
-    }
+    this.scheduler.cancelDebounce();
 
     const hadBaseline =
       this.syncState.syncTag !== null ||
@@ -308,15 +258,7 @@ export default class JustMiTodoPlugin extends Plugin {
       this.debugLog('[Debounce] Ignored self-written modify event');
       return;
     }
-
-    if (this.debounceTimerId !== null) {
-      window.clearTimeout(this.debounceTimerId);
-    }
-    const delayMs = Math.max(1, this.settings.debounceDelaySeconds) * 1000;
-    this.debounceTimerId = window.setTimeout(() => {
-      this.debounceTimerId = null;
-      void this.runSync(false);
-    }, delayMs);
+    this.scheduler.scheduleDebounce();
   }
 
   openQrLoginModal(onComplete?: () => void): void {
@@ -331,7 +273,7 @@ export default class JustMiTodoPlugin extends Plugin {
         poll: (session) => WebCookieProvider.pollQrLogin(session),
         onSuccess: (creds) => {
           this.credentialStore.saveWebCookieCredentials(creds);
-          this.authPaused = false;
+          this.scheduler.resumeAuth();
           this.refreshPeriodicTimer();
           onComplete?.();
           void this.runSync(true);
@@ -346,7 +288,7 @@ export default class JustMiTodoPlugin extends Plugin {
       poll: (session) => HyperConnectProvider.pollQrLogin(session),
       onSuccess: (creds) => {
         this.credentialStore.saveHyperConnectCredentials(creds);
-        this.authPaused = false;
+        this.scheduler.resumeAuth();
         this.refreshPeriodicTimer();
         onComplete?.();
         void this.runSync(true);
@@ -357,7 +299,7 @@ export default class JustMiTodoPlugin extends Plugin {
   openWebCookieModal(onComplete?: () => void): void {
     new WebCookieModal(this.app, (creds) => {
       this.credentialStore.saveWebCookieCredentials(creds);
-      this.authPaused = false;
+      this.scheduler.resumeAuth();
       this.refreshPeriodicTimer();
       onComplete?.();
       void this.runSync(true);
@@ -384,7 +326,7 @@ export default class JustMiTodoPlugin extends Plugin {
     } else {
       this.credentialStore.clearHyperConnectCredentials();
     }
-    this.authPaused = true;
+    this.scheduler.pauseForAuthExpired();
     new Notice(t('loggedOutSuccess'));
   }
 
@@ -411,7 +353,7 @@ export default class JustMiTodoPlugin extends Plugin {
 
     try {
       const summary = await this.syncEngine.sync();
-      this.authPaused = false;
+      this.scheduler.resumeAuth();
 
       if (summary.conflictsResolved > 0) {
         new Notice(t('syncConflictNotice')(summary.conflictsResolved));
@@ -433,7 +375,7 @@ export default class JustMiTodoPlugin extends Plugin {
       }
     } catch (err) {
       if (err instanceof AuthExpiredError) {
-        this.authPaused = true;
+        this.scheduler.pauseForAuthExpired();
         new Notice(t('syncAuthExpired'));
         return;
       }

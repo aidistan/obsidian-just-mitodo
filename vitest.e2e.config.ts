@@ -36,8 +36,8 @@ for (const [key, value] of Object.entries(obsidianEnv)) {
 
 export default defineConfig({
   test: {
-    include: ['tests/e2e/**/*.e2e.test.ts'],
-    globalSetup: ['tests/e2e/global-setup.ts'],
+    include: ['test/e2e/**/*.e2e.test.ts'],
+    globalSetup: ['test/e2e/global-setup.ts'],
     env: obsidianEnv,
     fileParallelism: false,
     maxWorkers: 1,

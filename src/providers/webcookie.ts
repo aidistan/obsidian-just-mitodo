@@ -1,5 +1,5 @@
 import { requestUrl, type RequestUrlResponse } from 'obsidian';
-import { extractCookieValue, mergeCookieString } from '../credentials';
+import { extractCookieValue, mergeCookieString } from '../obsidian/credentials';
 import type {
   CreateTodoInput,
   FetchChangesResult,
@@ -7,6 +7,15 @@ import type {
   UpdateTodoInput,
   WebCookieCredentials,
 } from '../types';
+import {
+  exchangeXiaomiServiceToken,
+  initXiaomiQrLogin,
+  parseSetCookieHeaders,
+  pollXiaomiQrLogin,
+  WEB_UA,
+  type QrLoginSession,
+} from './auth';
+import { safeJsonParsePreserveBigInts } from './framing';
 import {
   AuthExpiredError,
   ProviderApiError,
@@ -19,16 +28,7 @@ import {
   parseRemoteTodoRecord,
   resolvePreservedCreateTime,
   type RawTodoEnvelope,
-} from './todo-record';
-import {
-  exchangeXiaomiServiceToken,
-  initXiaomiQrLogin,
-  parseSetCookieHeaders,
-  pollXiaomiQrLogin,
-  safeJsonParsePreserveBigInts,
-  WEB_UA,
-  type QrLoginSession,
-} from './xiaomi-auth';
+} from './record-codec';
 
 const TODO_WEB_PATH = '/todo/v1/user/records';
 

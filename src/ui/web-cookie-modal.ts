@@ -1,5 +1,5 @@
 import { App, Modal, Notice } from 'obsidian';
-import { parseWebCookieCredentials } from '../credentials';
+import { parseWebCookieCredentials } from '../obsidian/credentials';
 import { t } from '../i18n';
 import type { WebCookieCredentials } from '../types';
 

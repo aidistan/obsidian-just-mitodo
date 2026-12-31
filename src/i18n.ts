@@ -1,6 +1,6 @@
 import { getLanguage } from 'obsidian';
 
-const LOCALES = {
+export const LOCALES = {
   en: {
     // Commands
     cmdSyncNow: 'Sync now',

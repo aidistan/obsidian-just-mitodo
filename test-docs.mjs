@@ -198,22 +198,22 @@ function checkTestSuitesAlignment() {
   const testingPath = path.join(ROOT, 'docs/testing.md');
   const testingContent = fs.readFileSync(testingPath, 'utf8');
 
-  const unitDir = path.join(ROOT, 'tests/unit');
-  const e2eDir = path.join(ROOT, 'tests/e2e');
+  const unitDir = path.join(ROOT, 'test/unit');
+  const e2eDir = path.join(ROOT, 'test/e2e');
 
   const unitSuites = collectFilesBySuffix(unitDir, '.test.ts').map((p) => ({
-    name: path.basename(p),
+    name: path.relative(unitDir, p).replace(/\\/g, '/'),
     rel: path.relative(ROOT, p),
   }));
   const e2eSuites = collectFilesBySuffix(e2eDir, '.e2e.test.ts').map((p) => ({
-    name: path.basename(p),
+    name: path.relative(e2eDir, p).replace(/\\/g, '/'),
     rel: path.relative(ROOT, p),
   }));
 
   const allSuites = [...unitSuites, ...e2eSuites];
 
   if (allSuites.length === 0) {
-    return ['No test suites found under tests/unit/ or tests/e2e/'];
+    return ['No test suites found under test/unit/ or test/e2e/'];
   }
 
   for (const suite of allSuites) {

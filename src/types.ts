@@ -84,64 +84,6 @@ export interface SyncState {
   syncedCompletedSinceDate?: string;
 }
 
-export function normalizeTargetFilePath(raw: string): string {
-  const normalized = raw
-    .trim()
-    .replace(/\\/g, '/')
-    .replace(/^\/+|\/+$/g, '')
-    .replace(/\/{2,}/g, '/');
-  return normalized || 'MiTodo.md';
-}
-
-export function normalizeSectionHeading(raw: string): string {
-  return raw.trim();
-}
-
-export function normalizeCompletedSinceDate(raw: string): string {
-  return raw.trim();
-}
-
-export function parseCompletedSinceDateMs(raw: string): number | null {
-  const trimmed = raw.trim();
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
-  if (!match) return null;
-  const year = Number.parseInt(match[1]!, 10);
-  const month = Number.parseInt(match[2]!, 10);
-  const day = Number.parseInt(match[3]!, 10);
-  const date = new Date(year, month - 1, day, 0, 0, 0, 0);
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
-    return null;
-  }
-  return date.getTime();
-}
-
-function resolveCompletedScopeBound(
-  scope: CompletedSyncScope,
-  sinceDate: string,
-): number | null {
-  if (scope === 'all') return Number.NEGATIVE_INFINITY;
-  if (scope === 'incomplete-only') return null;
-  return parseCompletedSinceDateMs(sinceDate);
-}
-
-export function isCompletedScopeWidened(
-  prevScope: CompletedSyncScope | undefined,
-  prevSinceDate: string | undefined,
-  nextScope: CompletedSyncScope,
-  nextSinceDate: string,
-): boolean {
-  const nextBound = resolveCompletedScopeBound(nextScope, nextSinceDate);
-  if (nextBound === null) return false;
-  if (prevScope === undefined) return true;
-  const prevBound = resolveCompletedScopeBound(prevScope, prevSinceDate ?? '');
-  if (prevBound === null) return true;
-  return nextBound < prevBound;
-}
-
 export interface PluginSettings {
   provider: ProviderType;
   cloudHost: string;

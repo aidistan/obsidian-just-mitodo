@@ -80,10 +80,10 @@
   - 所有请求携带完整 `Cookie` 与 `Referer: https://<host>/note`，并持续捕获响应头 `Set-Cookie` 合并回写本地凭据；写操作（`POST`）使用 `application/x-www-form-urlencoded; charset=UTF-8`，携带 `Origin: https://<host>`、`X-XSRF-TOKEN: <i.mi.com_ph>` 及表单字段 `serviceToken`。
 - **主要端点（原生待办）**：
   - `GET /todo/v1/user/records?ts=<ms>&limit=200[&syncToken=<json>]`：全量/增量拉取原生待办记录（跳过 `id=0` / `type="folder"` 排序元数据）。
-  - `POST /todo/v1/user/records`：创建待办（`record` 扁平实体 JSON，与 HyperConnect 共享 `todo-record.ts` 映射）。
+  - `POST /todo/v1/user/records`：创建待办（`record` 扁平实体 JSON，与 HyperConnect 共享 `record-codec.ts` 映射）。
   - `POST /todo/v1/user/records/<id>/update`：更新待办内容、提醒、重复周期或完成状态（**参数名须为 `previousETag`** 与 `record`，传 `eTag` 会报 `10016: 缺失必选参数`；若返回 `conflictType: "eTag"` 则用 `conflictRecord.eTag` 重试）。
   - `POST /todo/v1/user/records/<id>/delete`：单步永久删除待办（**参数名须为 `prevETag`**，注意与 `/update` 的 `previousETag` 及 HyperConnect 的 `eTag` 均不同）。
-- **子待办格式**：当待办包含子待办时，`entity.content` 为 JSON 字符串 `{"title":"...","isExpand":false,"subTodoEntities":[{"content":"...","isFinish":false}]}`，已由 `todo-record.ts` 统一解析与写回。
+- **子待办格式**：当待办包含子待办时，`entity.content` 为 JSON 字符串 `{"title":"...","isExpand":false,"subTodoEntities":[{"content":"...","isFinish":false}]}`，已由 `record-codec.ts` 统一解析与写回。
 
 ---
 

@@ -45,30 +45,39 @@ Obsidian 全平台插件（桌面端 + 移动端），实现小米待办与 Obsi
 
 ```text
 src/
-  main.ts                    # 插件入口、命令注册、启动/定时/编辑防抖调度
-  settings.ts                # 设置页（双通道切换、文件格式、同步范围、自动同步）
-  types.ts                   # 领域模型、设置项默认值、SyncState 与 DryRun 类型
+  main.ts                    # 极薄插件入口：依赖组装、生命周期与命令注册
+  types.ts                   # 纯领域模型、DEFAULT_SETTINGS、DEFAULT_SYNC_STATE 与 DryRun 类型
   i18n.ts                    # 中英文双语字典
-  credentials.ts             # Obsidian Keychain 凭据管理与 Cookie 解析
-  crypto.ts                  # Web Crypto AES-CBC / SHA-1 与轻量哈希
+  markdown/
+    tokens.ts                # Emoji / Dataview 双格式词法、日期/提醒/重复周期/Tag/Anchor 与标题清洗
+    parser.ts                # 文档与 sectionHeading 区块扫描、任务树解析与内容哈希
+    writer.ts                # 新任务序列化、无损局部 patch、配置变更 reformat 与 applyLineEdits
+  sync/
+    policy.ts                # 纯策略：路径/标题规范化、已完成范围与旧快照升级检测、防误删、提醒时分保留
+    planner.ts               # 纯三路合并决策引擎（dryRun 与正式同步共享）
+    retry.ts                 # 指数退避重试与错误分类
+    engine.ts                # 瘦同步协调器（互斥锁、自写入防回环、节流执行与快照落盘）
   providers/
     provider.ts              # TodoProvider 抽象接口与错误类型
-    xiaomi-auth.ts           # 小米账号统一扫码登录与独立 passToken 静默续签
-    todo-record.ts           # 原生小米待办实体与 subTodoEntities 共享解析/构造器
+    crypto.ts                # Web Crypto AES-CBC / SHA-1、deviceId / uDevId 与轻量哈希
+    framing.ts               # 小米响应分帧解码、解密与雪花大整数防精度丢失 JSON 解析
+    auth.ts                  # 小米账号统一扫码登录与独立 passToken 静默续签
+    record-codec.ts          # 原生小米待办实体与 subTodoEntities 共享解析/构造器
     hyperconnect.ts          # 主力通道（noteapi.micloud.xiaomi.net + 扫码登录/静默续签）
     webcookie.ts             # 备用通道（i.mi.com/todo/v1/user/records 原生待办 + 扫码登录/静默续签）
-  parser/
-    markdown-tasks.ts        # Markdown / Obsidian Tasks 双格式无损解析与局部替换器
+  obsidian/
+    credentials.ts           # Obsidian Keychain 凭据管理与 Cookie 解析/脱敏
+    vault-adapter.ts         # TargetFileAdapter 的 Obsidian Vault 读写实现
     tasks-format.ts          # 运行时探测 Obsidian Tasks 插件格式（Emoji / Dataview）
-  sync/
-    engine.ts                # 三路合并双向同步引擎（含 dryRun、防重入、重试退避）
+    scheduler.ts             # 启动延迟、定时轮询与编辑防抖调度器
   ui/
+    settings-tab.ts          # 设置页（双通道切换、文件格式、同步范围、自动同步）
     qr-login-modal.ts        # 双通道通用小米二维码扫码登录弹窗
     web-cookie-modal.ts      # Web Cookie 手动粘贴兜底弹窗
     dry-run-modal.ts         # 同步变更预览弹窗
-tests/
-  __mocks__/obsidian.ts      # Vitest 用的 Obsidian 轻量 Mock
-  unit/*.test.ts             # 单元测试套件（详见 docs/testing.md）
+test/
+  mocks/obsidian.ts          # Vitest 用的 Obsidian 轻量 Mock
+  unit/                      # 与 src/ 严格镜像的单元测试套件及 helpers/（详见 docs/testing.md）
   e2e/                       # 基于 Obsidian CLI + Vitest + obsidian-e2e 的端到端测试
 docs/
   design.md                  # 最高优先产品与架构设计规格（唯一事实来源）

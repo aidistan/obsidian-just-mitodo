@@ -1,9 +1,4 @@
 import { requestUrl, type RequestUrlResponse } from 'obsidian';
-import {
-  aesCbcDecryptBase64,
-  aesCbcEncryptBase64,
-  signHyperConnect,
-} from '../crypto';
 import type {
   CreateTodoInput,
   FetchChangesResult,
@@ -11,6 +6,15 @@ import type {
   RemoteTodoItem,
   UpdateTodoInput,
 } from '../types';
+import {
+  exchangeXiaomiServiceToken,
+  HYPERCONNECT_UA,
+  initXiaomiQrLogin,
+  pollXiaomiQrLogin,
+  type QrLoginSession,
+} from './auth';
+import { aesCbcEncryptBase64, signHyperConnect } from './crypto';
+import { decodeHyperConnectBody } from './framing';
 import {
   AuthExpiredError,
   ProviderApiError,
@@ -23,67 +27,11 @@ import {
   parseRemoteTodoRecord,
   resolvePreservedCreateTime,
   type RawTodoEnvelope,
-} from './todo-record';
-import {
-  exchangeXiaomiServiceToken,
-  HYPERCONNECT_UA,
-  initXiaomiQrLogin,
-  parseSetCookieHeaders,
-  pollXiaomiQrLogin,
-  safeJsonParsePreserveBigInts,
-  stripXiaomiPrefix,
-  type QrLoginSession,
-} from './xiaomi-auth';
+} from './record-codec';
 
-export {
-  parseSetCookieHeaders,
-  safeJsonParsePreserveBigInts,
-  stripXiaomiPrefix,
-  type QrLoginSession,
-};
+export type { QrLoginSession };
 
 const TODO_PC_PATH = '/mic/todo/pc/v1/user/records';
-
-export function deframeXiaomiBody(body: string): string {
-  const lines = body.split(/\r?\n/);
-  const out: string[] = [];
-  for (let i = 0; i < lines.length; ) {
-    const ln = (lines[i] ?? '').trim();
-    if (!ln || ln === '0') {
-      i += 1;
-      continue;
-    }
-    const nextLine = lines[i + 1];
-    if (/^[0-9a-fA-F]+$/.test(ln) && nextLine !== undefined) {
-      const expectedLen = Number.parseInt(ln, 16);
-      if (nextLine.length === expectedLen) {
-        out.push(nextLine.trim());
-        i += 2;
-        continue;
-      }
-    }
-    out.push(ln);
-    i += 1;
-  }
-  return out.join('');
-}
-
-export async function decodeHyperConnectBody(
-  rawBody: string,
-  ssecurity: string,
-): Promise<Record<string, unknown>> {
-  const trimmed = rawBody.trimStart();
-  if (trimmed.startsWith('@json:')) {
-    return safeJsonParsePreserveBigInts(trimmed.slice(6));
-  }
-  const deframed = deframeXiaomiBody(trimmed);
-  if (!deframed) return {};
-  if (deframed.startsWith('{') || deframed.startsWith('[')) {
-    return safeJsonParsePreserveBigInts(deframed);
-  }
-  const plain = await aesCbcDecryptBase64(deframed, ssecurity);
-  return safeJsonParsePreserveBigInts(plain);
-}
 
 export class HyperConnectProvider implements TodoProvider {
   readonly id = 'hyperconnect';
