@@ -2,7 +2,7 @@
   "id": "just-mitodo",
   "name": "Just MiTodo",
   "version": "0.1.0",
-  "minAppVersion": "1.12.0",
+  "minAppVersion": "1.13.0",
   "description": "Just two-way sync for Xiaomi Todo that works with Tasks.",
   "author": "Aidi Stan",
   "authorUrl": "https://github.com/aidistan",

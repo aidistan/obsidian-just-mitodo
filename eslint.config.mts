@@ -34,7 +34,7 @@ export default defineConfig(
   },
   ...obsidianmd.configs.recommended,
   {
-    files: ['tests/e2e/**/*.ts'],
+    files: ['tests/e2e/**/*.ts', 'tests/e2e-safety.test.ts'],
     languageOptions: {
       globals: {
         ...globals.node,

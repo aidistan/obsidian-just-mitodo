@@ -1,9 +1,14 @@
-import { App, PluginSettingTab, Setting } from 'obsidian';
+import {
+  App,
+  PluginSettingTab,
+  type Setting,
+  type SettingDefinitionItem,
+} from 'obsidian';
 import { maskUserId } from './credentials';
 import { t } from './i18n';
 import type JustMiTodoPlugin from './main';
 import { detectTasksPluginFormat } from './parser/tasks-format';
-import type { CompletedSyncScope, ProviderType } from './types';
+import type { CompletedSyncScope, PluginSettings, ProviderType } from './types';
 
 export class JustMiTodoSettingTab extends PluginSettingTab {
   private draftTargetFilePath = '';
@@ -41,30 +46,109 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
     void this.commitCompletedScopeChanges();
   }
 
-  display(): void {
-    const { containerEl } = this;
-    const prevScrollTop = containerEl.scrollTop;
-    containerEl.empty();
+  getControlValue(key: string): unknown {
+    return this.plugin.settings[key as keyof PluginSettings];
+  }
+
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    switch (key as keyof PluginSettings) {
+      case 'provider':
+        await this.plugin.switchProvider(value as ProviderType);
+        this.update();
+        return;
+      case 'webCloudHost': {
+        const host =
+          (typeof value === 'string' ? value.trim() : '') || 'i.mi.com';
+        this.plugin.settings.webCloudHost = host;
+        this.plugin.webCookieProvider.setHost(host);
+        await this.plugin.savePluginData();
+        return;
+      }
+      case 'cloudHost': {
+        const host =
+          (typeof value === 'string' ? value.trim() : '') ||
+          'noteapi.micloud.xiaomi.net';
+        this.plugin.settings.cloudHost = host;
+        this.plugin.hyperConnectProvider.setHost(host);
+        await this.plugin.savePluginData();
+        return;
+      }
+      case 'writeCreatedDate':
+        this.plugin.settings.writeCreatedDate = Boolean(value);
+        await this.plugin.savePluginData();
+        return;
+      case 'defaultTag':
+        this.plugin.settings.defaultTag =
+          typeof value === 'string' ? value.trim() : '';
+        await this.plugin.savePluginData();
+        return;
+      case 'completedSyncScope':
+        await this.commitCompletedScopeChanges(value as CompletedSyncScope);
+        this.refreshDomState();
+        return;
+      case 'deleteRemoteCompleted':
+        this.plugin.settings.deleteRemoteCompleted = Boolean(value);
+        await this.plugin.savePluginData();
+        return;
+      case 'syncOnStartup':
+        this.plugin.settings.syncOnStartup = Boolean(value);
+        await this.plugin.savePluginData();
+        return;
+      case 'startupDelaySeconds': {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          this.plugin.settings.startupDelaySeconds = Math.trunc(parsed);
+          await this.plugin.savePluginData();
+        }
+        return;
+      }
+      case 'autoSyncEnabled':
+        this.plugin.settings.autoSyncEnabled = Boolean(value);
+        await this.plugin.savePluginData();
+        this.plugin.refreshPeriodicTimer();
+        return;
+      case 'autoSyncIntervalMinutes': {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed) && parsed >= 1) {
+          this.plugin.settings.autoSyncIntervalMinutes = Math.trunc(parsed);
+          await this.plugin.savePluginData();
+          this.plugin.refreshPeriodicTimer();
+        }
+        return;
+      }
+      case 'debounceSyncEnabled':
+        this.plugin.settings.debounceSyncEnabled = Boolean(value);
+        await this.plugin.savePluginData();
+        return;
+      case 'debounceDelaySeconds': {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed) && parsed >= 1) {
+          this.plugin.settings.debounceDelaySeconds = Math.trunc(parsed);
+          await this.plugin.savePluginData();
+        }
+        return;
+      }
+      case 'requestIntervalMs': {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          this.plugin.settings.requestIntervalMs = Math.trunc(parsed);
+          await this.plugin.savePluginData();
+        }
+        return;
+      }
+      case 'debugLogging':
+        this.plugin.settings.debugLogging = Boolean(value);
+        await this.plugin.savePluginData();
+        return;
+      default:
+        return;
+    }
+  }
+
+  getSettingDefinitions(): SettingDefinitionItem[] {
     this.draftTargetFilePath = this.plugin.settings.targetFilePath;
     this.draftSectionHeading = this.plugin.settings.sectionHeading;
     this.draftCompletedSinceDate = this.plugin.settings.completedSinceDate;
-
-    // 1. Account & provider
-    new Setting(containerEl).setName(t('secAccount')).setHeading();
-
-    new Setting(containerEl)
-      .setName(t('settingProviderName'))
-      .setDesc(t('settingProviderDesc'))
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption('hyperconnect', t('providerHyperConnect'))
-          .addOption('webcookie', t('providerWebCookie'))
-          .setValue(this.plugin.settings.provider)
-          .onChange(async (value) => {
-            await this.plugin.switchProvider(value as ProviderType);
-            this.display();
-          }),
-      );
 
     const isWebProvider = this.plugin.settings.provider === 'webcookie';
     const hcCreds = this.plugin.credentialStore.getHyperConnectCredentials();
@@ -78,355 +162,333 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
       ? t('accountLoggedIn')(maskUserId(activeUid))
       : t('accountNotLoggedIn');
 
-    const accountSetting = new Setting(containerEl)
-      .setName(t('settingAccountStatusName'))
-      .setDesc(statusDesc);
-
-    accountSetting.addButton((btn) =>
-      btn
-        .setButtonText(t('btnQrLogin'))
-        .setCta()
-        .onClick(() => {
-          this.plugin.openQrLoginModal(() => {
-            this.display();
-          });
-        }),
-    );
-
-    if (isWebProvider) {
-      accountSetting.addButton((btn) =>
-        btn.setButtonText(t('btnPasteCookie')).onClick(() => {
-          this.plugin.openWebCookieModal(() => {
-            this.display();
-          });
-        }),
-      );
-    }
-
-    if (activeLoggedIn) {
-      accountSetting.addButton((btn) =>
-        btn
-          .setButtonText(t('btnLogout'))
-          .setWarning()
-          .onClick(() => {
-            this.plugin.logout();
-            this.display();
-          }),
-      );
-    }
-
-    if (isWebProvider) {
-      new Setting(containerEl)
-        .setName(t('settingWebHostName'))
-        .setDesc(t('settingWebHostDesc'))
-        .addDropdown((dropdown) =>
-          dropdown
-            .addOption('i.mi.com', t('webRegionDefault'))
-            .addOption('us.i.mi.com', t('webRegionUs'))
-            .setValue(this.plugin.settings.webCloudHost)
-            .onChange(async (value) => {
-              this.plugin.settings.webCloudHost = value;
-              this.plugin.webCookieProvider.setHost(value);
-              await this.plugin.savePluginData();
-            }),
-        );
-    } else {
-      new Setting(containerEl)
-        .setName(t('settingCloudHostName'))
-        .setDesc(t('settingCloudHostDesc'))
-        .addDropdown((dropdown) =>
-          dropdown
-            .addOption('noteapi.micloud.xiaomi.net', t('regionDefault'))
-            .addOption('cn.noteapi.micloud.xiaomi.net', t('regionCn'))
-            .addOption('eu.noteapi.micloud.xiaomi.net', t('regionEu'))
-            .addOption('us.noteapi.micloud.xiaomi.net', t('regionUs'))
-            .setValue(this.plugin.settings.cloudHost)
-            .onChange(async (value) => {
-              this.plugin.settings.cloudHost = value;
-              this.plugin.hyperConnectProvider.setHost(value);
-              await this.plugin.savePluginData();
-            }),
-        );
-    }
-
-    // 2. File & format
-    new Setting(containerEl).setName(t('secFileFormat')).setHeading();
-
-    new Setting(containerEl)
-      .setName(t('settingTargetFileName'))
-      .setDesc(t('settingTargetFileDesc'))
-      .addText((text) => {
-        text
-          .setPlaceholder('MiTodo.md')
-          .setValue(this.draftTargetFilePath)
-          .onChange((value) => {
-            this.draftTargetFilePath = value;
-          });
-        text.inputEl.addEventListener('blur', () => {
-          void this.commitTargetChanges().then(() => {
-            text.setValue(this.plugin.settings.targetFilePath);
-          });
-        });
-        text.inputEl.addEventListener('keydown', (evt) => {
-          if (evt.key === 'Enter') {
-            text.inputEl.blur();
-          }
-        });
-      });
-
-    new Setting(containerEl)
-      .setName(t('settingSectionHeadingName'))
-      .setDesc(t('settingSectionHeadingDesc'))
-      .addText((text) => {
-        text
-          .setPlaceholder(t('settingSectionHeadingPlaceholder'))
-          .setValue(this.draftSectionHeading)
-          .onChange((value) => {
-            this.draftSectionHeading = value;
-          });
-        text.inputEl.addEventListener('blur', () => {
-          void this.commitTargetChanges().then(() => {
-            text.setValue(this.plugin.settings.sectionHeading);
-          });
-        });
-        text.inputEl.addEventListener('keydown', (evt) => {
-          if (evt.key === 'Enter') {
-            text.inputEl.blur();
-          }
-        });
-      });
-
-    const taskFormatSetting = new Setting(containerEl)
-      .setName(t('settingTaskFormatName'))
-      .setDesc(t('settingTaskFormatDesc'));
-
-    const taskFormatValueEl = taskFormatSetting.controlEl.createSpan({
-      cls: 'just-mitodo-setting-value',
-    });
-
-    void detectTasksPluginFormat(this.app).then(({ format, detected }) => {
-      if (!taskFormatSetting.settingEl.isConnected) return;
-      const formatLabel =
-        format === 'dataview'
-          ? t('tasksFormatDataview')
-          : t('tasksFormatEmoji');
-      taskFormatValueEl.setText(
-        detected
-          ? t('tasksFormatDetected')(formatLabel)
-          : t('tasksFormatFallback')(formatLabel),
-      );
-    });
-
-    new Setting(containerEl)
-      .setName(t('settingWriteCreatedName'))
-      .setDesc(t('settingWriteCreatedDesc'))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.writeCreatedDate)
-          .onChange(async (value) => {
-            this.plugin.settings.writeCreatedDate = value;
-            await this.plugin.savePluginData();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t('settingDefaultTagName'))
-      .setDesc(t('settingDefaultTagDesc'))
-      .addText((text) =>
-        text
-          .setPlaceholder('#inbox')
-          .setValue(this.plugin.settings.defaultTag)
-          .onChange(async (value) => {
-            this.plugin.settings.defaultTag = value.trim();
-            await this.plugin.savePluginData();
-          }),
-      );
-
-    // 3. Sync scope
-    new Setting(containerEl).setName(t('secSyncScope')).setHeading();
-
-    let completedSinceSetting: Setting | null = null;
-    const completedScopeSetting = new Setting(containerEl)
-      .setName(t('settingCompletedScopeName'))
-      .setDesc(t('settingCompletedScopeDesc'));
-
-    const syncCompletedSinceSetting = (): void => {
-      const shouldShow =
-        this.plugin.settings.completedSyncScope === 'since-date';
-      if (shouldShow && !completedSinceSetting) {
-        completedSinceSetting = new Setting(containerEl)
-          .setName(t('settingCompletedSinceName'))
-          .setDesc(t('settingCompletedSinceDesc'))
-          .addText((text) => {
-            text
-              .setPlaceholder('2026-01-01')
-              .setValue(this.draftCompletedSinceDate)
-              .onChange((value) => {
-                this.draftCompletedSinceDate = value;
-              });
-            text.inputEl.addEventListener('blur', () => {
-              void this.commitCompletedScopeChanges().then(() => {
-                text.setValue(this.plugin.settings.completedSinceDate);
-              });
-            });
-            text.inputEl.addEventListener('keydown', (evt) => {
-              if (evt.key === 'Enter') {
-                text.inputEl.blur();
-              }
-            });
-          });
-        completedScopeSetting.settingEl.insertAdjacentElement(
-          'afterend',
-          completedSinceSetting.settingEl,
-        );
-      } else if (!shouldShow && completedSinceSetting) {
-        completedSinceSetting.settingEl.remove();
-        completedSinceSetting = null;
-      }
+    const cloudHostOptions: Record<string, string> = {
+      'noteapi.micloud.xiaomi.net': t('regionDefault'),
+      'cn.noteapi.micloud.xiaomi.net': t('regionCn'),
+      'eu.noteapi.micloud.xiaomi.net': t('regionEu'),
+      'us.noteapi.micloud.xiaomi.net': t('regionUs'),
     };
+    const currentCloudHost = this.plugin.settings.cloudHost.trim();
+    if (currentCloudHost && !(currentCloudHost in cloudHostOptions)) {
+      cloudHostOptions[currentCloudHost] = currentCloudHost;
+    }
 
-    completedScopeSetting.addDropdown((dropdown) =>
-      dropdown
-        .addOption('incomplete-only', t('scopeIncompleteOnly'))
-        .addOption('since-date', t('scopeSinceDate'))
-        .addOption('all', t('scopeAll'))
-        .setValue(this.plugin.settings.completedSyncScope)
-        .onChange(async (value) => {
-          await this.commitCompletedScopeChanges(value as CompletedSyncScope);
-          syncCompletedSinceSetting();
-        }),
-    );
+    return [
+      // 1. Account & provider
+      {
+        type: 'group',
+        heading: t('secAccount'),
+        items: [
+          {
+            name: t('settingProviderName'),
+            desc: t('settingProviderDesc'),
+            control: {
+              type: 'dropdown',
+              key: 'provider',
+              options: {
+                hyperconnect: t('providerHyperConnect'),
+                webcookie: t('providerWebCookie'),
+              },
+            },
+          },
+          {
+            name: t('settingAccountStatusName'),
+            desc: statusDesc,
+            render: (setting: Setting) => {
+              setting.addButton((btn) =>
+                btn
+                  .setButtonText(t('btnQrLogin'))
+                  .setCta()
+                  .onClick(() => {
+                    this.plugin.openQrLoginModal(() => {
+                      this.update();
+                    });
+                  }),
+              );
 
-    syncCompletedSinceSetting();
+              if (isWebProvider) {
+                setting.addButton((btn) =>
+                  btn.setButtonText(t('btnPasteCookie')).onClick(() => {
+                    this.plugin.openWebCookieModal(() => {
+                      this.update();
+                    });
+                  }),
+                );
+              }
 
-    new Setting(containerEl)
-      .setName(t('settingDeleteCompletedName'))
-      .setDesc(t('settingDeleteCompletedDesc'))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.deleteRemoteCompleted)
-          .onChange(async (value) => {
-            this.plugin.settings.deleteRemoteCompleted = value;
-            await this.plugin.savePluginData();
-          }),
-      );
+              if (activeLoggedIn) {
+                setting.addButton((btn) =>
+                  btn
+                    .setButtonText(t('btnLogout'))
+                    .setDestructive()
+                    .onClick(() => {
+                      this.plugin.logout();
+                      this.update();
+                    }),
+                );
+              }
+            },
+          },
+          {
+            name: t('settingWebHostName'),
+            desc: t('settingWebHostDesc'),
+            visible: () => this.plugin.settings.provider === 'webcookie',
+            control: {
+              type: 'dropdown',
+              key: 'webCloudHost',
+              options: {
+                'i.mi.com': t('webRegionDefault'),
+                'us.i.mi.com': t('webRegionUs'),
+              },
+            },
+          },
+          {
+            name: t('settingCloudHostName'),
+            desc: t('settingCloudHostDesc'),
+            visible: () => this.plugin.settings.provider !== 'webcookie',
+            control: {
+              type: 'dropdown',
+              key: 'cloudHost',
+              options: cloudHostOptions,
+            },
+          },
+        ],
+      },
 
-    // 4. Automatic sync
-    new Setting(containerEl).setName(t('secAutoSync')).setHeading();
+      // 2. File & format
+      {
+        type: 'group',
+        heading: t('secFileFormat'),
+        items: [
+          {
+            name: t('settingTargetFileName'),
+            desc: t('settingTargetFileDesc'),
+            render: (setting: Setting) => {
+              setting.addText((text) => {
+                text
+                  .setPlaceholder('MiTodo.md')
+                  .setValue(this.draftTargetFilePath)
+                  .onChange((value) => {
+                    this.draftTargetFilePath = value;
+                  });
+                text.inputEl.addEventListener('blur', () => {
+                  void this.commitTargetChanges().then(() => {
+                    text.setValue(this.plugin.settings.targetFilePath);
+                  });
+                });
+                text.inputEl.addEventListener('keydown', (evt) => {
+                  if (evt.key === 'Enter') {
+                    text.inputEl.blur();
+                  }
+                });
+              });
+            },
+          },
+          {
+            name: t('settingSectionHeadingName'),
+            desc: t('settingSectionHeadingDesc'),
+            render: (setting: Setting) => {
+              setting.addText((text) => {
+                text
+                  .setPlaceholder(t('settingSectionHeadingPlaceholder'))
+                  .setValue(this.draftSectionHeading)
+                  .onChange((value) => {
+                    this.draftSectionHeading = value;
+                  });
+                text.inputEl.addEventListener('blur', () => {
+                  void this.commitTargetChanges().then(() => {
+                    text.setValue(this.plugin.settings.sectionHeading);
+                  });
+                });
+                text.inputEl.addEventListener('keydown', (evt) => {
+                  if (evt.key === 'Enter') {
+                    text.inputEl.blur();
+                  }
+                });
+              });
+            },
+          },
+          {
+            name: t('settingTaskFormatName'),
+            desc: t('settingTaskFormatDesc'),
+            render: (setting: Setting) => {
+              const taskFormatValueEl = setting.controlEl.createSpan({
+                cls: 'just-mitodo-setting-value',
+              });
+              void detectTasksPluginFormat(this.app).then(
+                ({ format, detected }) => {
+                  if (!setting.settingEl.isConnected) return;
+                  const formatLabel =
+                    format === 'dataview'
+                      ? t('tasksFormatDataview')
+                      : t('tasksFormatEmoji');
+                  taskFormatValueEl.setText(
+                    detected
+                      ? t('tasksFormatDetected')(formatLabel)
+                      : t('tasksFormatFallback')(formatLabel),
+                  );
+                },
+              );
+            },
+          },
+          {
+            name: t('settingWriteCreatedName'),
+            desc: t('settingWriteCreatedDesc'),
+            control: {
+              type: 'toggle',
+              key: 'writeCreatedDate',
+            },
+          },
+          {
+            name: t('settingDefaultTagName'),
+            desc: t('settingDefaultTagDesc'),
+            control: {
+              type: 'text',
+              key: 'defaultTag',
+              placeholder: t('settingDefaultTagPlaceholder'),
+            },
+          },
+        ],
+      },
 
-    new Setting(containerEl)
-      .setName(t('settingStartupSyncName'))
-      .setDesc(t('settingStartupSyncDesc'))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.syncOnStartup)
-          .onChange(async (value) => {
-            this.plugin.settings.syncOnStartup = value;
-            await this.plugin.savePluginData();
-          }),
-      );
+      // 3. Sync scope
+      {
+        type: 'group',
+        heading: t('secSyncScope'),
+        items: [
+          {
+            name: t('settingCompletedScopeName'),
+            desc: t('settingCompletedScopeDesc'),
+            control: {
+              type: 'dropdown',
+              key: 'completedSyncScope',
+              options: {
+                'incomplete-only': t('scopeIncompleteOnly'),
+                'since-date': t('scopeSinceDate'),
+                all: t('scopeAll'),
+              },
+            },
+          },
+          {
+            name: t('settingCompletedSinceName'),
+            desc: t('settingCompletedSinceDesc'),
+            visible: () =>
+              this.plugin.settings.completedSyncScope === 'since-date',
+            render: (setting: Setting) => {
+              setting.addText((text) => {
+                text
+                  .setPlaceholder('2026-01-01')
+                  .setValue(this.draftCompletedSinceDate)
+                  .onChange((value) => {
+                    this.draftCompletedSinceDate = value;
+                  });
+                text.inputEl.addEventListener('blur', () => {
+                  void this.commitCompletedScopeChanges().then(() => {
+                    text.setValue(this.plugin.settings.completedSinceDate);
+                  });
+                });
+                text.inputEl.addEventListener('keydown', (evt) => {
+                  if (evt.key === 'Enter') {
+                    text.inputEl.blur();
+                  }
+                });
+              });
+            },
+          },
+          {
+            name: t('settingDeleteCompletedName'),
+            desc: t('settingDeleteCompletedDesc'),
+            control: {
+              type: 'toggle',
+              key: 'deleteRemoteCompleted',
+            },
+          },
+        ],
+      },
 
-    new Setting(containerEl)
-      .setName(t('settingStartupDelayName'))
-      .setDesc(t('settingStartupDelayDesc'))
-      .addText((text) =>
-        text
-          .setValue(String(this.plugin.settings.startupDelaySeconds))
-          .onChange(async (value) => {
-            const parsed = Number.parseInt(value, 10);
-            if (!Number.isNaN(parsed) && parsed >= 0) {
-              this.plugin.settings.startupDelaySeconds = parsed;
-              await this.plugin.savePluginData();
-            }
-          }),
-      );
+      // 4. Automatic sync
+      {
+        type: 'group',
+        heading: t('secAutoSync'),
+        items: [
+          {
+            name: t('settingStartupSyncName'),
+            desc: t('settingStartupSyncDesc'),
+            control: {
+              type: 'toggle',
+              key: 'syncOnStartup',
+            },
+          },
+          {
+            name: t('settingStartupDelayName'),
+            desc: t('settingStartupDelayDesc'),
+            control: {
+              type: 'number',
+              key: 'startupDelaySeconds',
+              min: 0,
+            },
+          },
+          {
+            name: t('settingAutoSyncName'),
+            desc: t('settingAutoSyncDesc'),
+            control: {
+              type: 'toggle',
+              key: 'autoSyncEnabled',
+            },
+          },
+          {
+            name: t('settingAutoSyncIntervalName'),
+            desc: t('settingAutoSyncIntervalDesc'),
+            control: {
+              type: 'number',
+              key: 'autoSyncIntervalMinutes',
+              min: 1,
+            },
+          },
+          {
+            name: t('settingDebounceSyncName'),
+            desc: t('settingDebounceSyncDesc'),
+            control: {
+              type: 'toggle',
+              key: 'debounceSyncEnabled',
+            },
+          },
+          {
+            name: t('settingDebounceDelayName'),
+            desc: t('settingDebounceDelayDesc'),
+            control: {
+              type: 'number',
+              key: 'debounceDelaySeconds',
+              min: 1,
+            },
+          },
+        ],
+      },
 
-    new Setting(containerEl)
-      .setName(t('settingAutoSyncName'))
-      .setDesc(t('settingAutoSyncDesc'))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.autoSyncEnabled)
-          .onChange(async (value) => {
-            this.plugin.settings.autoSyncEnabled = value;
-            await this.plugin.savePluginData();
-            this.plugin.refreshPeriodicTimer();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t('settingAutoSyncIntervalName'))
-      .setDesc(t('settingAutoSyncIntervalDesc'))
-      .addText((text) =>
-        text
-          .setValue(String(this.plugin.settings.autoSyncIntervalMinutes))
-          .onChange(async (value) => {
-            const parsed = Number.parseInt(value, 10);
-            if (!Number.isNaN(parsed) && parsed >= 1) {
-              this.plugin.settings.autoSyncIntervalMinutes = parsed;
-              await this.plugin.savePluginData();
-              this.plugin.refreshPeriodicTimer();
-            }
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t('settingDebounceSyncName'))
-      .setDesc(t('settingDebounceSyncDesc'))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.debounceSyncEnabled)
-          .onChange(async (value) => {
-            this.plugin.settings.debounceSyncEnabled = value;
-            await this.plugin.savePluginData();
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t('settingDebounceDelayName'))
-      .setDesc(t('settingDebounceDelayDesc'))
-      .addText((text) =>
-        text
-          .setValue(String(this.plugin.settings.debounceDelaySeconds))
-          .onChange(async (value) => {
-            const parsed = Number.parseInt(value, 10);
-            if (!Number.isNaN(parsed) && parsed >= 1) {
-              this.plugin.settings.debounceDelaySeconds = parsed;
-              await this.plugin.savePluginData();
-            }
-          }),
-      );
-
-    // 5. Advanced & debug
-    new Setting(containerEl).setName(t('secAdvanced')).setHeading();
-
-    new Setting(containerEl)
-      .setName(t('settingRequestIntervalName'))
-      .setDesc(t('settingRequestIntervalDesc'))
-      .addText((text) =>
-        text
-          .setValue(String(this.plugin.settings.requestIntervalMs))
-          .onChange(async (value) => {
-            const parsed = Number.parseInt(value, 10);
-            if (!Number.isNaN(parsed) && parsed >= 0) {
-              this.plugin.settings.requestIntervalMs = parsed;
-              await this.plugin.savePluginData();
-            }
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName(t('settingDebugLogName'))
-      .setDesc(t('settingDebugLogDesc'))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.debugLogging)
-          .onChange(async (value) => {
-            this.plugin.settings.debugLogging = value;
-            await this.plugin.savePluginData();
-          }),
-      );
-
-    containerEl.scrollTop = prevScrollTop;
+      // 5. Advanced & debug
+      {
+        type: 'group',
+        heading: t('secAdvanced'),
+        items: [
+          {
+            name: t('settingRequestIntervalName'),
+            desc: t('settingRequestIntervalDesc'),
+            control: {
+              type: 'number',
+              key: 'requestIntervalMs',
+              min: 0,
+            },
+          },
+          {
+            name: t('settingDebugLogName'),
+            desc: t('settingDebugLogDesc'),
+            control: {
+              type: 'toggle',
+              key: 'debugLogging',
+            },
+          },
+        ],
+      },
+    ];
   }
 }
