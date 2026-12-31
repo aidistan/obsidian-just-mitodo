@@ -533,4 +533,171 @@ describe('E2E 核心特性、UI 弹窗与配置验证', () => {
     },
     60_000,
   );
+
+  test(
+    '切换 targetFilePath / sectionHeading 与目标文件缺失时防止误删云端待办',
+    async ({ obsidian }) => {
+      await ensureProviderAuthenticated(obsidian, 'hyperconnect', {
+        forceLogin: false,
+      });
+
+      const prefix = makeE2ePrefix('target-guard');
+      const { dirPath, filePath: targetPathA } = makeSandboxPath(
+        'target-guard',
+        'target-a.md',
+      );
+      const targetPathB = `${dirPath}/target-b.md`;
+
+      await withIsolatedPluginSession(
+        obsidian,
+        {
+          provider: 'hyperconnect',
+          targetFilePath: targetPathA,
+          sandboxDirToClean: dirPath,
+          cleanupPrefixes: [prefix],
+        },
+        async () => {
+          await obsidian.dev.resetDiagnostics();
+
+          // 1. Seed a local task in file A and sync to cloud
+          const taskTitle = `${prefix} 切换目标防误删任务`;
+          const afterFirst = await writeAndSync(
+            obsidian,
+            targetPathA,
+            `- [ ] ${taskTitle}\n`,
+          );
+          const miId = extractMiIdByTitle(afterFirst, taskTitle);
+          expect(miId).toBeTruthy();
+
+          // 2. Open settings tab: typing into targetFilePath must NOT save on input, only on blur
+          const uiCheck = await obsidian.dev.evalJsonAsync<{
+            duringTypingPath: string;
+            duringTypingRecordCount: number;
+            afterBlurPath: string;
+            afterBlurRecordCount: number;
+            afterBlurSyncTag: string | null;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              const nextPath = ${JSON.stringify(targetPathB)};
+              app.setting.open();
+              app.setting.openTabById(${PLUGIN_ID_LITERAL});
+              await new Promise((r) => setTimeout(r, 150));
+
+              const tab = app.setting.activeTab;
+              const pathInput = tab?.containerEl?.querySelector('input[placeholder="MiTodo.md"]');
+              if (!(pathInput instanceof HTMLInputElement)) {
+                throw new Error('targetFilePath input not found in settings tab');
+              }
+
+              // Simulate partial typing without blur
+              pathInput.value = nextPath.slice(0, -3);
+              pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+              await new Promise((r) => setTimeout(r, 50));
+              const duringTypingPath = p.settings.targetFilePath;
+              const duringTypingRecordCount = Object.keys(p.syncState.records).length;
+
+              // Finish typing and blur to commit
+              pathInput.value = nextPath;
+              pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+              pathInput.dispatchEvent(new Event('blur'));
+              await new Promise((r) => setTimeout(r, 150));
+
+              const afterBlurPath = p.settings.targetFilePath;
+              const afterBlurRecordCount = Object.keys(p.syncState.records).length;
+              const afterBlurSyncTag = p.syncState.syncTag;
+              app.setting.close();
+
+              return {
+                duringTypingPath,
+                duringTypingRecordCount,
+                afterBlurPath,
+                afterBlurRecordCount,
+                afterBlurSyncTag,
+              };
+            })()`,
+            { timeoutMs: 20_000 },
+          );
+
+          expect(uiCheck.duringTypingPath).toBe(targetPathA);
+          expect(uiCheck.duringTypingRecordCount).toBeGreaterThan(0);
+          expect(uiCheck.afterBlurPath).toBe(targetPathB);
+          expect(uiCheck.afterBlurRecordCount).toBe(0);
+          expect(uiCheck.afterBlurSyncTag).toBeNull();
+
+          // 3. Dry-run and sync to new empty file B: must NOT delete cloud todo, must pull into B
+          const dryPlanSummary = await obsidian.dev.evalJsonAsync<{
+            deletedRemote: number;
+            createdLocal: number;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              const plan = await p.syncEngine.dryRun();
+              return {
+                deletedRemote: plan.summary.deletedRemote,
+                createdLocal: plan.summary.createdLocal,
+              };
+            })()`,
+            { timeoutMs: 30_000 },
+          );
+          expect(dryPlanSummary.deletedRemote).toBe(0);
+          expect(dryPlanSummary.createdLocal).toBeGreaterThanOrEqual(1);
+
+          const contentB = await syncAndRead(obsidian, targetPathB);
+          expect(contentB).toContain(taskTitle);
+          expect(contentB).toContain(`^mi-${miId}`);
+
+          let remoteItems = await fetchRemoteTodosByPrefix(
+            obsidian,
+            'hyperconnect',
+            prefix,
+          );
+          expect(remoteItems.some((item) => item.id === miId)).toBe(true);
+
+          // 4. Switch sectionHeading to a brand-new heading without manual reset -> must not delete cloud todo
+          await obsidian.dev.evalJsonAsync(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              await p.updateSyncTarget(${JSON.stringify(targetPathB)}, '## 迁移区块');
+              return true;
+            })()`,
+            { timeoutMs: 15_000 },
+          );
+          const contentWithSection = await syncAndRead(obsidian, targetPathB);
+          expect(contentWithSection).toContain('## 迁移区块');
+          expect(contentWithSection).toContain(`^mi-${miId}`);
+
+          remoteItems = await fetchRemoteTodosByPrefix(
+            obsidian,
+            'hyperconnect',
+            prefix,
+          );
+          expect(remoteItems.some((item) => item.id === miId)).toBe(true);
+
+          // 5. Delete target file B externally while settings & syncState remain -> engine guard must recreate instead of deleting cloud
+          await obsidian.dev.evalJsonAsync(
+            `(async () => {
+              const file = app.vault.getAbstractFileByPath(${JSON.stringify(targetPathB)});
+              if (file) await app.vault.delete(file);
+              return true;
+            })()`,
+            { timeoutMs: 15_000 },
+          );
+          const rebuiltContent = await syncAndRead(obsidian, targetPathB);
+          expect(rebuiltContent).toContain('## 迁移区块');
+          expect(rebuiltContent).toContain(taskTitle);
+          expect(rebuiltContent).toContain(`^mi-${miId}`);
+
+          remoteItems = await fetchRemoteTodosByPrefix(
+            obsidian,
+            'hyperconnect',
+            prefix,
+          );
+          expect(remoteItems.some((item) => item.id === miId)).toBe(true);
+          expect(await obsidian.dev.runtimeErrors()).toEqual([]);
+        },
+      );
+    },
+    90_000,
+  );
 });

@@ -46,7 +46,7 @@ flowchart TB
 ### 1. 任务锚定与基线快照
 
 * **唯一标识锚点**：每条已同步主任务行尾写入 Obsidian 原生 Block ID `^mi-<id>`（Obsidian Tasks 原生跳过行尾 `^block-id`，阅读视图自动隐藏；解析器同时向后兼容旧版 `<!-- mi:<id> -->` 注释并在更新时自动迁移）；缩进子任务行（4 空格或 Tab）与缩进普通列表行作为子待办与备注归属其下。
-* **基线快照（`data.json` → `syncState`）**：记录 `syncTag`、`lastSyncAt` 与 `records[id]`（含 `tag`/`eTag`、`title`、`completed`、`dueAt`、`recurrence`、`subtasksHash`、`contentHash`、`remoteUpdatedAt`、`localUpdatedAt`）。
+* **基线快照（`data.json` → `syncState`）**：记录 `syncTag`、`lastSyncAt`、`syncedTargetFilePath`、`syncedSectionHeading` 与 `records[id]`（含 `tag`/`eTag`、`title`、`completed`、`dueAt`、`recurrence`、`subtasksHash`、`contentHash`、`remoteUpdatedAt`、`localUpdatedAt`）。
 
 ### 2. 三路变更判定矩阵
 
@@ -65,6 +65,7 @@ flowchart TB
 ### 3. 范围控制、防重入与容错
 
 * **已完成任务策略**：支持 `incomplete-only`（默认）、`since-date`（指定起始日期 `YYYY-MM-DD`）、`all`（全量历史）；并提供 `deleteRemoteCompleted` 开关防止 Obsidian 归档移除已完成项时误删云端记录。
+* **目标变更与缺失防误删保护**：设置页中 `targetFilePath` 与 `sectionHeading` 采用失焦（`blur`）/ 回车（`Enter`）/ 关闭设置页（`hide`）统一提交，实质变更时自动取消编辑防抖并重置 `syncState`；同步引擎（含 `dryRun`）同步前同时自检目标路径/标题是否与基线一致、以及目标文件或指定标题区块是否缺失，一旦触发即自动降级为空基线全量拉取，避免误删云端待办。
 * **Dry-run 预览**：`engine.dryRun()` 复用同一套判定逻辑，仅计算并返回变更清单，不写远端、不改文件、不更新快照。
 * **防重入与防回环**：同步互斥锁阻止并发执行；写回本地文件时记录内容哈希与 5 秒抑制窗口，`vault.on('modify')` 检测到自写入即跳过。
 * **频控、重试与认证保护**：批量写操作按 `requestIntervalMs`（默认 `300 ms`）节流；网络抖动、`429` 或 `5xx` 触发指数退避重试（最多 2 次），单条失败不更新该条快照；识别到 `AuthExpiredError`（`401`/`403`）时暂停后台轮询并提示重新登录。

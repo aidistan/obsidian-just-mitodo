@@ -18,15 +18,17 @@ import {
   ProviderApiError,
   type TodoProvider,
 } from '../providers/provider';
-import type {
-  DryRunAction,
-  DryRunPlan,
-  PluginSettings,
-  RemoteTodoItem,
-  SyncRecordSnapshot,
-  SyncState,
-  SyncSummary,
-  TaskFormat,
+import {
+  normalizeSectionHeading,
+  normalizeTargetFilePath,
+  type DryRunAction,
+  type DryRunPlan,
+  type PluginSettings,
+  type RemoteTodoItem,
+  type SyncRecordSnapshot,
+  type SyncState,
+  type SyncSummary,
+  type TaskFormat,
 } from '../types';
 
 export interface TargetFileAdapter {
@@ -244,10 +246,14 @@ export class ThreeWaySyncEngine {
       const provider = this.getProvider();
       const settings = this.getSettings();
       const prevState = this.getSyncState();
-      const nextRecords: Record<string, SyncRecordSnapshot> = {
-        ...prevState.records,
-      };
       const retryBaseMs = Math.min(settings.requestIntervalMs || 0, 400);
+
+      const currentTargetFilePath = normalizeTargetFilePath(
+        settings.targetFilePath,
+      );
+      const currentSectionHeading = normalizeSectionHeading(
+        settings.sectionHeading,
+      );
 
       const taskFormat = await this.getTaskFormat();
       const previousDefaultTag = normalizeDefaultTag(
@@ -266,10 +272,47 @@ export class ThreeWaySyncEngine {
       const localMtime = fileData.mtime || Date.now();
       const doc = parseDocumentTasks(
         fileData.content,
-        settings.sectionHeading,
+        currentSectionHeading,
         currentDefaultTag,
         previousDefaultTag,
       );
+
+      // Guard against accidental cloud deletions when sync target changes or target file/section is missing.
+      const hasExistingRecords = Object.keys(prevState.records).length > 0;
+      const hasExistingBaseline =
+        prevState.syncTag !== null || hasExistingRecords;
+      const targetChanged =
+        hasExistingBaseline &&
+        (prevState.syncedTargetFilePath === undefined ||
+          normalizeTargetFilePath(prevState.syncedTargetFilePath) !==
+            currentTargetFilePath ||
+          prevState.syncedSectionHeading === undefined ||
+          normalizeSectionHeading(prevState.syncedSectionHeading) !==
+            currentSectionHeading);
+      const fileMissing = !fileData.exists;
+      const sectionMissing =
+        currentSectionHeading.length > 0 && !doc.hasSectionHeading;
+      const targetMissing =
+        hasExistingRecords && (fileMissing || sectionMissing);
+      const shouldResetBaseline = targetChanged || targetMissing;
+
+      if (shouldResetBaseline) {
+        const reasons: string[] = [];
+        if (targetChanged) reasons.push('targetChanged');
+        if (fileMissing && hasExistingRecords) reasons.push('fileMissing');
+        if (sectionMissing && hasExistingRecords) {
+          reasons.push('sectionMissing');
+        }
+        this.debugLog(
+          `[Sync] Resetting baseline for safety (${reasons.join(', ')}) -> full pull`,
+        );
+      }
+
+      const effectivePrevRecords: Record<string, SyncRecordSnapshot> =
+        shouldResetBaseline ? {} : prevState.records;
+      const nextRecords: Record<string, SyncRecordSnapshot> = {
+        ...effectivePrevRecords,
+      };
 
       const localById = new Map<string, ParsedLocalTask>();
       const localNewTasks: ParsedLocalTask[] = [];
@@ -287,11 +330,10 @@ export class ThreeWaySyncEngine {
         settings.writeCreatedDate &&
         Array.from(localById.entries()).some(
           ([id, local]) =>
-            !local.createdDate && !prevState.records[id]?.createdAt,
+            !local.createdDate && !effectivePrevRecords[id]?.createdAt,
         );
-      const effectiveSyncTag = needsCreatedAtBackfill
-        ? null
-        : prevState.syncTag;
+      const baseSyncTag = shouldResetBaseline ? null : prevState.syncTag;
+      const effectiveSyncTag = needsCreatedAtBackfill ? null : baseSyncTag;
 
       // 2. Fetch remote changes
       const remoteRes = await withRetry(
@@ -368,14 +410,14 @@ export class ThreeWaySyncEngine {
       const allIds = new Set<string>([
         ...localById.keys(),
         ...remoteMap.keys(),
-        ...Object.keys(prevState.records),
+        ...Object.keys(effectivePrevRecords),
       ]);
 
       // 3B. Evaluate 3-Way matrix for each anchored ID
       for (const id of allIds) {
         const local = localById.get(id);
         const remote = remoteMap.get(id);
-        const base = prevState.records[id];
+        const base = effectivePrevRecords[id];
 
         const explicitlyDeletedRemotely =
           remoteDeletedSet.has(id) || (remoteRes.isFullSync && !remote);
@@ -802,7 +844,7 @@ export class ThreeWaySyncEngine {
             doc.lines,
             edits,
             appends,
-            settings.sectionHeading,
+            currentSectionHeading,
             doc.hasSectionHeading,
             doc.sectionEndLine,
           );
@@ -817,11 +859,13 @@ export class ThreeWaySyncEngine {
         await this.saveSyncState({
           syncTag:
             summary.errors.length === 0
-              ? (remoteRes.nextSyncTag ?? prevState.syncTag)
-              : prevState.syncTag,
+              ? (remoteRes.nextSyncTag ?? baseSyncTag)
+              : baseSyncTag,
           lastSyncAt: Date.now(),
           records: nextRecords,
           appliedDefaultTag: currentDefaultTag,
+          syncedTargetFilePath: currentTargetFilePath,
+          syncedSectionHeading: currentSectionHeading,
         });
       }
 

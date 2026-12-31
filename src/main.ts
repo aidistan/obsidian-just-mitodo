@@ -10,6 +10,8 @@ import { ThreeWaySyncEngine, type TargetFileAdapter } from './sync/engine';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_SYNC_STATE,
+  normalizeSectionHeading,
+  normalizeTargetFilePath,
   type PluginPersistedData,
   type PluginSettings,
   type ProviderType,
@@ -204,6 +206,44 @@ export default class JustMiTodoPlugin extends Plugin {
     this.syncState.syncTag = null;
     this.authPaused = false;
     await this.savePluginData();
+  }
+
+  async updateSyncTarget(
+    rawFilePath: string,
+    rawSectionHeading: string,
+  ): Promise<boolean> {
+    const prevFilePath = normalizeTargetFilePath(this.settings.targetFilePath);
+    const prevSectionHeading = normalizeSectionHeading(
+      this.settings.sectionHeading,
+    );
+    const nextFilePath = normalizeTargetFilePath(rawFilePath);
+    const nextSectionHeading = normalizeSectionHeading(rawSectionHeading);
+
+    if (
+      prevFilePath === nextFilePath &&
+      prevSectionHeading === nextSectionHeading
+    ) {
+      return false;
+    }
+
+    this.settings.targetFilePath = nextFilePath;
+    this.settings.sectionHeading = nextSectionHeading;
+
+    if (this.debounceTimerId !== null) {
+      window.clearTimeout(this.debounceTimerId);
+      this.debounceTimerId = null;
+    }
+
+    const hadBaseline =
+      this.syncState.syncTag !== null ||
+      Object.keys(this.syncState.records).length > 0;
+    this.syncState = { ...DEFAULT_SYNC_STATE, records: {} };
+    await this.savePluginData();
+
+    if (hadBaseline) {
+      new Notice(t('syncTargetChangedReset'));
+    }
+    return true;
   }
 
   private async handleTargetFileModified(file: TFile): Promise<void> {

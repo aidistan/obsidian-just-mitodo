@@ -5,6 +5,8 @@ import { ThreeWaySyncEngine, type TargetFileAdapter } from '../src/sync/engine';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_SYNC_STATE,
+  normalizeSectionHeading,
+  normalizeTargetFilePath,
   type CreateTodoInput,
   type FetchChangesResult,
   type PluginSettings,
@@ -16,22 +18,25 @@ import {
 class InMemoryFileAdapter implements TargetFileAdapter {
   content: string;
   mtime: number;
+  exists: boolean;
 
-  constructor(initialContent = '', mtime = 1000) {
+  constructor(initialContent = '', mtime = 1000, exists?: boolean) {
     this.content = initialContent;
     this.mtime = mtime;
+    this.exists = exists ?? initialContent.length > 0;
   }
 
   async read() {
     return {
       content: this.content,
       mtime: this.mtime,
-      exists: this.content.length > 0,
+      exists: this.exists,
     };
   }
 
   async write(next: string) {
     this.content = next;
+    this.exists = true;
     this.mtime += 10;
   }
 }
@@ -706,5 +711,225 @@ describe('ThreeWaySyncEngine', () => {
     expect(s6.updatedRemote).toBe(0);
     expect(file.content).toContain('#inbox');
     expect(provider.items.get('40')?.title).toBe('待办清单更新');
+  });
+
+  it('normalizes target file paths and section headings consistently', () => {
+    expect(normalizeTargetFilePath('')).toBe('MiTodo.md');
+    expect(normalizeTargetFilePath('   ')).toBe('MiTodo.md');
+    expect(normalizeTargetFilePath('/Folder//Sub\\MiTodo.md/')).toBe(
+      'Folder/Sub/MiTodo.md',
+    );
+    expect(normalizeSectionHeading('  ## MiTodo  ')).toBe('## MiTodo');
+    expect(normalizeSectionHeading('   ')).toBe('');
+  });
+
+  it('prevents cloud deletion on targetFilePath round-trip (A -> B -> A) and previews safely in dryRun', async () => {
+    const files = new Map<string, { content: string; mtime: number }>();
+    const settings: PluginSettings = {
+      ...DEFAULT_SETTINGS,
+      targetFilePath: 'Notes/A.md',
+      requestIntervalMs: 0,
+      writeCreatedDate: false,
+    };
+    const fileAdapter: TargetFileAdapter = {
+      read: async () => {
+        const key = normalizeTargetFilePath(settings.targetFilePath);
+        const entry = files.get(key);
+        if (!entry) {
+          return { content: '', mtime: 1000, exists: false };
+        }
+        return { content: entry.content, mtime: entry.mtime, exists: true };
+      },
+      write: async (content: string) => {
+        const key = normalizeTargetFilePath(settings.targetFilePath);
+        const prev = files.get(key);
+        files.set(key, { content, mtime: (prev?.mtime ?? 1000) + 10 });
+      },
+    };
+
+    const provider = new MockTodoProvider();
+    provider.items.set('1', {
+      id: '1',
+      tag: 'e1',
+      title: 'Cloud task 1',
+      completed: false,
+      completedAt: null,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+      subtasks: [],
+      notes: [],
+    });
+
+    let state: SyncState = { ...DEFAULT_SYNC_STATE, records: {} };
+    const engine = new ThreeWaySyncEngine(
+      fileAdapter,
+      () => provider,
+      () => settings,
+      () => state,
+      async (next) => {
+        state = next;
+      },
+    );
+
+    // 1. Sync to file A
+    const s1 = await engine.sync();
+    expect(s1.createdLocal).toBe(1);
+    expect(state.syncedTargetFilePath).toBe('Notes/A.md');
+    expect(state.syncedSectionHeading).toBe('');
+    expect(files.get('Notes/A.md')?.content).toContain('Cloud task 1 ^mi-1');
+
+    // 2. Switch targetFilePath directly to empty file B (simulating external/data.json change without manual reset)
+    settings.targetFilePath = 'Notes/B.md';
+
+    // Dry-run must preview pulling into B, NOT deleting from cloud
+    const dryPlan = await engine.dryRun();
+    expect(dryPlan.summary.deletedRemote).toBe(0);
+    expect(dryPlan.summary.createdLocal).toBe(1);
+    expect(provider.deletedIds).toHaveLength(0);
+
+    // Real sync must pull into B without deleting cloud todo
+    const s2 = await engine.sync();
+    expect(s2.deletedRemote).toBe(0);
+    expect(s2.createdLocal).toBe(1);
+    expect(provider.items.has('1')).toBe(true);
+    expect(files.get('Notes/B.md')?.content).toContain('Cloud task 1 ^mi-1');
+    expect(state.syncedTargetFilePath).toBe('Notes/B.md');
+
+    // 3. Switch back to file A (which already has ^mi-1) -> aligns via Case 5 without duplicating or deleting
+    settings.targetFilePath = 'Notes/A.md';
+    const s3 = await engine.sync();
+    expect(s3.deletedRemote).toBe(0);
+    expect(s3.createdRemote).toBe(0);
+    expect(s3.createdLocal).toBe(0);
+    expect(provider.items.size).toBe(1);
+    expect(state.syncedTargetFilePath).toBe('Notes/A.md');
+  });
+
+  it('prevents cloud deletion on sectionHeading round-trip ("" -> "## MiTodo" -> "")', async () => {
+    const file = new InMemoryFileAdapter('', 1000, true);
+    const provider = new MockTodoProvider();
+    provider.items.set('10', {
+      id: '10',
+      tag: 'e10',
+      title: 'Section task',
+      completed: false,
+      completedAt: null,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+      subtasks: [],
+      notes: [],
+    });
+
+    const settings: PluginSettings = {
+      ...DEFAULT_SETTINGS,
+      sectionHeading: '',
+      requestIntervalMs: 0,
+      writeCreatedDate: false,
+    };
+    let state: SyncState = { ...DEFAULT_SYNC_STATE, records: {} };
+    const engine = new ThreeWaySyncEngine(
+      file,
+      () => provider,
+      () => settings,
+      () => state,
+      async (next) => {
+        state = next;
+      },
+    );
+
+    // 1. Whole-file sync
+    await engine.sync();
+    expect(file.content).toContain('Section task ^mi-10');
+    expect(state.syncedSectionHeading).toBe('');
+
+    // 2. Switch to a brand new sectionHeading that doesn't exist yet
+    settings.sectionHeading = '## MiTodo';
+    const s2 = await engine.sync();
+    expect(s2.deletedRemote).toBe(0);
+    expect(s2.createdLocal).toBe(1);
+    expect(provider.items.has('10')).toBe(true);
+    expect(file.content).toContain('## MiTodo');
+    expect(state.syncedSectionHeading).toBe('## MiTodo');
+
+    // 3. Switch back to whole-file sync (strip duplicate line outside section first to simulate clean whole file)
+    file.content = '## MiTodo\n\n- [ ] Section task ^mi-10\n';
+    settings.sectionHeading = '';
+    const s3 = await engine.sync();
+    expect(s3.deletedRemote).toBe(0);
+    expect(s3.createdRemote).toBe(0);
+    expect(provider.items.has('10')).toBe(true);
+    expect(state.syncedSectionHeading).toBe('');
+  });
+
+  it('prevents cloud deletion when target file or section heading is deleted externally', async () => {
+    const file = new InMemoryFileAdapter('', 1000, true);
+    const provider = new MockTodoProvider();
+    provider.items.set('20', {
+      id: '20',
+      tag: 'e20',
+      title: 'Protected task',
+      completed: false,
+      completedAt: null,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: 1000,
+      updatedAt: 1000,
+      subtasks: [],
+      notes: [],
+    });
+
+    const settings: PluginSettings = {
+      ...DEFAULT_SETTINGS,
+      sectionHeading: '## Tasks',
+      requestIntervalMs: 0,
+      writeCreatedDate: false,
+    };
+    let state: SyncState = { ...DEFAULT_SYNC_STATE, records: {} };
+    const engine = new ThreeWaySyncEngine(
+      file,
+      () => provider,
+      () => settings,
+      () => state,
+      async (next) => {
+        state = next;
+      },
+    );
+
+    // 1. Initial sync creates section and pulls task
+    const s1 = await engine.sync();
+    expect(s1.createdLocal).toBe(1);
+    expect(file.content).toContain('## Tasks');
+    expect(file.content).toContain('Protected task ^mi-20');
+
+    // 2. Simulate deleting the section heading while keeping the file
+    file.content = '# Unrelated note content\n';
+    file.exists = true;
+    const s2 = await engine.sync();
+    expect(s2.deletedRemote).toBe(0);
+    expect(s2.createdLocal).toBe(1);
+    expect(provider.items.has('20')).toBe(true);
+    expect(file.content).toContain('## Tasks');
+    expect(file.content).toContain('Protected task ^mi-20');
+
+    // 3. Simulate deleting the entire target file
+    file.content = '';
+    file.exists = false;
+    const dryPlan = await engine.dryRun();
+    expect(dryPlan.summary.deletedRemote).toBe(0);
+    expect(dryPlan.summary.createdLocal).toBe(1);
+
+    const s3 = await engine.sync();
+    expect(s3.deletedRemote).toBe(0);
+    expect(s3.createdLocal).toBe(1);
+    expect(provider.items.has('20')).toBe(true);
+    expect(file.exists).toBe(true);
+    expect(file.content).toContain('Protected task ^mi-20');
   });
 });

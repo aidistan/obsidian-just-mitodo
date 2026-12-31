@@ -79,6 +79,21 @@ export interface SyncState {
   lastSyncAt: number;
   records: Record<string, SyncRecordSnapshot>;
   appliedDefaultTag?: string;
+  syncedTargetFilePath?: string;
+  syncedSectionHeading?: string;
+}
+
+export function normalizeTargetFilePath(raw: string): string {
+  const normalized = raw
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\/{2,}/g, '/');
+  return normalized || 'MiTodo.md';
+}
+
+export function normalizeSectionHeading(raw: string): string {
+  return raw.trim();
 }
 
 export interface PluginSettings {

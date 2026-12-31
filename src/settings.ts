@@ -6,6 +6,9 @@ import { detectTasksPluginFormat } from './parser/tasks-format';
 import type { CompletedSyncScope, ProviderType } from './types';
 
 export class JustMiTodoSettingTab extends PluginSettingTab {
+  private draftTargetFilePath = '';
+  private draftSectionHeading = '';
+
   constructor(
     app: App,
     private readonly plugin: JustMiTodoPlugin,
@@ -13,9 +16,24 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
+  private async commitTargetChanges(): Promise<void> {
+    await this.plugin.updateSyncTarget(
+      this.draftTargetFilePath,
+      this.draftSectionHeading,
+    );
+    this.draftTargetFilePath = this.plugin.settings.targetFilePath;
+    this.draftSectionHeading = this.plugin.settings.sectionHeading;
+  }
+
+  hide(): void {
+    void this.commitTargetChanges();
+  }
+
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
+    this.draftTargetFilePath = this.plugin.settings.targetFilePath;
+    this.draftSectionHeading = this.plugin.settings.sectionHeading;
 
     // 1. Account & provider
     new Setting(containerEl).setName(t('secAccount')).setHeading();
@@ -123,28 +141,46 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName(t('settingTargetFileName'))
       .setDesc(t('settingTargetFileDesc'))
-      .addText((text) =>
+      .addText((text) => {
         text
           .setPlaceholder('MiTodo.md')
-          .setValue(this.plugin.settings.targetFilePath)
-          .onChange(async (value) => {
-            this.plugin.settings.targetFilePath = value.trim() || 'MiTodo.md';
-            await this.plugin.savePluginData();
-          }),
-      );
+          .setValue(this.draftTargetFilePath)
+          .onChange((value) => {
+            this.draftTargetFilePath = value;
+          });
+        text.inputEl.addEventListener('blur', () => {
+          void this.commitTargetChanges().then(() => {
+            text.setValue(this.plugin.settings.targetFilePath);
+          });
+        });
+        text.inputEl.addEventListener('keydown', (evt) => {
+          if (evt.key === 'Enter') {
+            text.inputEl.blur();
+          }
+        });
+      });
 
     new Setting(containerEl)
       .setName(t('settingSectionHeadingName'))
       .setDesc(t('settingSectionHeadingDesc'))
-      .addText((text) =>
+      .addText((text) => {
         text
           .setPlaceholder(t('settingSectionHeadingPlaceholder'))
-          .setValue(this.plugin.settings.sectionHeading)
-          .onChange(async (value) => {
-            this.plugin.settings.sectionHeading = value.trim();
-            await this.plugin.savePluginData();
-          }),
-      );
+          .setValue(this.draftSectionHeading)
+          .onChange((value) => {
+            this.draftSectionHeading = value;
+          });
+        text.inputEl.addEventListener('blur', () => {
+          void this.commitTargetChanges().then(() => {
+            text.setValue(this.plugin.settings.sectionHeading);
+          });
+        });
+        text.inputEl.addEventListener('keydown', (evt) => {
+          if (evt.key === 'Enter') {
+            text.inputEl.blur();
+          }
+        });
+      });
 
     const taskFormatSetting = new Setting(containerEl)
       .setName(t('settingTaskFormatName'))

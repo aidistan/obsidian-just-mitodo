@@ -30,6 +30,8 @@ const LOCALES = {
     syncConflictNotice: (count: number) =>
       `Just MiTodo: Resolved ${count} sync ${count === 1 ? 'conflict' : 'conflicts'} using the latest update.`,
     stateResetSuccess: 'Just MiTodo: Sync baseline state has been reset.',
+    syncTargetChangedReset:
+      'Just MiTodo: Sync target changed. Baseline reset to avoid deleting cloud todos.',
     loggedOutSuccess: 'Just MiTodo: Logged out and cleared local credentials.',
 
     // QR Modal
@@ -195,6 +197,8 @@ const LOCALES = {
     syncConflictNotice: (count: number) =>
       `Just MiTodo：已按最新修改时间解决 ${count} 条同步冲突。`,
     stateResetSuccess: 'Just MiTodo：已重置本地同步基线。',
+    syncTargetChangedReset:
+      'Just MiTodo：同步目标已变更，已自动重置同步基线以避免误删云端待办。',
     loggedOutSuccess: 'Just MiTodo：已退出登录并清除本地凭据。',
 
     // QR Modal
