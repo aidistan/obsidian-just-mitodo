@@ -100,6 +100,20 @@ function shouldPullCompleted(
   return false;
 }
 
+function resolvePreservedCreatedAt(
+  local: ParsedLocalTask,
+  baseCreatedAt?: number,
+  remoteCreatedAt?: number,
+): number | undefined {
+  if (remoteCreatedAt && remoteCreatedAt > 0) return remoteCreatedAt;
+  if (baseCreatedAt && baseCreatedAt > 0) return baseCreatedAt;
+  if (local.createdDate) {
+    const parsed = parseLocalDateTime(local.createdDate);
+    if (parsed && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
 function mergeDueAtPreservingTime(
   localDueAt: number | null,
   referenceDueAt: number | null,
@@ -400,6 +414,7 @@ export class ThreeWaySyncEngine {
                 completed: local.completed,
                 dueAt: local.dueAt,
                 recurrence: local.recurrence,
+                createdAt: resolvePreservedCreatedAt(local),
                 subtasks: local.subtasks,
                 notes: local.notes,
               }),
@@ -476,6 +491,7 @@ export class ThreeWaySyncEngine {
                     completed: local.completed,
                     dueAt: mergeDueAtPreservingTime(local.dueAt, base.dueAt),
                     recurrence: local.recurrence,
+                    createdAt: resolvePreservedCreatedAt(local, base.createdAt),
                     subtasks: local.subtasks,
                     notes: local.notes,
                   }),
@@ -640,6 +656,7 @@ export class ThreeWaySyncEngine {
                     completed: local.completed,
                     dueAt: mergeDueAtPreservingTime(local.dueAt, base.dueAt),
                     recurrence: local.recurrence,
+                    createdAt: resolvePreservedCreatedAt(local, base.createdAt),
                     subtasks: local.subtasks,
                     notes: local.notes,
                   }),
@@ -759,6 +776,11 @@ export class ThreeWaySyncEngine {
                       remote.dueAt ?? base?.dueAt ?? null,
                     ),
                     recurrence: local.recurrence,
+                    createdAt: resolvePreservedCreatedAt(
+                      local,
+                      base?.createdAt,
+                      remote.createdAt,
+                    ),
                     subtasks: local.subtasks,
                     notes: local.notes,
                     rawEntity: remote.rawEntity,
@@ -835,6 +857,11 @@ export class ThreeWaySyncEngine {
                         remote.dueAt ?? base?.dueAt ?? null,
                       ),
                       recurrence: local.recurrence,
+                      createdAt: resolvePreservedCreatedAt(
+                        local,
+                        base?.createdAt,
+                        remote.createdAt,
+                      ),
                       subtasks: local.subtasks,
                       notes: local.notes,
                       rawEntity: remote.rawEntity,

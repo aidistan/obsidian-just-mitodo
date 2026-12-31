@@ -17,6 +17,7 @@ import {
   asString,
   buildFlatTodoRecordEnvelope,
   parseRemoteTodoRecord,
+  resolvePreservedCreateTime,
   type RawTodoEnvelope,
 } from './todo-record';
 import {
@@ -380,6 +381,12 @@ export class WebCookieProvider implements TodoProvider {
       completed: input.completed,
       dueAt: input.dueAt,
       recurrence: input.recurrence,
+      createdAt: resolvePreservedCreateTime(
+        rec,
+        undefined,
+        input.createdAt,
+        parsed.createdAt,
+      ),
       subtasks: input.subtasks,
       notes: input.notes,
     };
@@ -438,7 +445,11 @@ export class WebCookieProvider implements TodoProvider {
       dueAt: input.dueAt,
       firstRemindAt: input.dueAt,
       recurrence: input.recurrence,
-      createdAt: asNumber(input.rawEntity?.createTime, Date.now()),
+      createdAt: resolvePreservedCreateTime(
+        rec,
+        input.rawEntity,
+        input.createdAt,
+      ),
       updatedAt: Date.now(),
       subtasks: input.subtasks,
       notes: input.notes,

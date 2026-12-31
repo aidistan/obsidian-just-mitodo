@@ -914,4 +914,127 @@ describe('E2E 核心特性、UI 弹窗与配置验证', () => {
     },
     90_000,
   );
+
+  test(
+    '增量同步推送本地修改时保留云端 createTime 与快照 createdAt',
+    async ({ obsidian }) => {
+      await ensureProviderAuthenticated(obsidian, 'hyperconnect', {
+        forceLogin: false,
+      });
+
+      const prefix = makeE2ePrefix('created-at');
+      const { dirPath, filePath: targetPath } = makeSandboxPath(
+        'created-at',
+        'preserve-created-at.md',
+      );
+      const initialTitle = `${prefix} 保留创建时间初始任务`;
+      const editedTitle = `${prefix} 保留创建时间修改后任务`;
+
+      await withIsolatedPluginSession(
+        obsidian,
+        {
+          provider: 'hyperconnect',
+          targetFilePath: targetPath,
+          sandboxDirToClean: dirPath,
+          cleanupPrefixes: [prefix],
+          settingsOverrides: {
+            sectionHeading: '',
+            defaultTag: '',
+            writeCreatedDate: true,
+            completedSyncScope: 'incomplete-only',
+          },
+        },
+        async () => {
+          await obsidian.dev.resetDiagnostics();
+
+          // 1. Seed a remote todo with an explicit historical createdAt
+          const historicalCreatedAt = Date.UTC(2025, 0, 15, 8, 30, 0);
+          const seeded = await obsidian.dev.evalJsonAsync<{
+            id: string;
+            createdAt: number;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              const provider = p.getActiveProvider();
+              const created = await provider.createTodo({
+                title: ${JSON.stringify(initialTitle)},
+                completed: false,
+                dueAt: null,
+                recurrence: null,
+                createdAt: ${historicalCreatedAt},
+                subtasks: [],
+                notes: [],
+              });
+              const full = await provider.fetchChanges(null);
+              const remoteItem = full.items.find((i) => i.id === created.id);
+              return {
+                id: created.id,
+                createdAt: remoteItem?.createdAt ?? created.createdAt,
+              };
+            })()`,
+            { timeoutMs: 30_000 },
+          );
+          expect(seeded.id).toBeTruthy();
+          expect(seeded.createdAt).toBeGreaterThan(0);
+
+          // 2. Initial full sync pulls the todo into local note and records syncTag + createdAt
+          await writeVaultFile(obsidian, targetPath, '');
+          const afterPull = await syncAndRead(obsidian, targetPath);
+          expect(afterPull).toContain(initialTitle);
+          expect(afterPull).toContain(`^mi-${seeded.id}`);
+
+          const beforeEditState = await obsidian.dev.evalJsonAsync<{
+            syncTag: string | null;
+            snapshotCreatedAt: number | undefined;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              return {
+                syncTag: p.syncState.syncTag,
+                snapshotCreatedAt: p.syncState.records[${JSON.stringify(seeded.id)}]?.createdAt,
+              };
+            })()`,
+          );
+          expect(beforeEditState.syncTag).toBeTruthy();
+          expect(beforeEditState.snapshotCreatedAt).toBe(seeded.createdAt);
+
+          // Wait briefly so Date.now() is strictly different from original createTime
+          await obsidian.dev.evalJsonAsync<boolean>(
+            '(async () => { await new Promise((r) => setTimeout(r, 1500)); return true; })()',
+          );
+
+          // 3. Edit the task locally and run incremental sync (remote returns no changes)
+          const editedContent = afterPull.replace(initialTitle, editedTitle);
+          await writeVaultFile(obsidian, targetPath, editedContent);
+          await syncAndRead(obsidian, targetPath);
+
+          // 4. Verify both local snapshot createdAt and remote cloud createTime are preserved
+          const verified = await obsidian.dev.evalJsonAsync<{
+            snapshotCreatedAt: number | undefined;
+            remoteTitle: string | undefined;
+            remoteCreatedAt: number | undefined;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              const snapshotCreatedAt = p.syncState.records[${JSON.stringify(seeded.id)}]?.createdAt;
+              const full = await p.getActiveProvider().fetchChanges(null);
+              const remoteItem = full.items.find((i) => i.id === ${JSON.stringify(seeded.id)});
+              return {
+                snapshotCreatedAt,
+                remoteTitle: remoteItem?.title,
+                remoteCreatedAt: remoteItem?.createdAt,
+              };
+            })()`,
+            { timeoutMs: 30_000 },
+          );
+
+          expect(verified.remoteTitle).toBe(editedTitle);
+          expect(verified.snapshotCreatedAt).toBe(seeded.createdAt);
+          expect(verified.remoteCreatedAt).toBe(seeded.createdAt);
+          expect(await obsidian.dev.runtimeErrors()).toEqual([]);
+        },
+      );
+    },
+    90_000,
+  );
 });

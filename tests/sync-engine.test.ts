@@ -1298,4 +1298,127 @@ describe('ThreeWaySyncEngine', () => {
     await engine.sync();
     expect(fetchSyncTags[2]).toBe('tag_1');
   });
+
+  it('preserves createdAt across incremental local update, conflict recreate, and local create with created date', async () => {
+    const receivedUpdates: UpdateTodoInput[] = [];
+    const receivedCreates: CreateTodoInput[] = [];
+    let simulateRemoteDeletedId: string | null = null;
+
+    class CreatedAtTrackingProvider extends MockTodoProvider {
+      override async fetchChanges(
+        syncTag?: string | null,
+      ): Promise<FetchChangesResult> {
+        if (syncTag) {
+          const deleted = simulateRemoteDeletedId
+            ? [simulateRemoteDeletedId]
+            : [];
+          simulateRemoteDeletedId = null;
+          return {
+            items: [],
+            deletedIds: deleted,
+            nextSyncTag: `${syncTag}_next`,
+            isFullSync: false,
+          };
+        }
+        return super.fetchChanges(null);
+      }
+
+      override async createTodo(
+        input: CreateTodoInput,
+      ): Promise<RemoteTodoItem> {
+        receivedCreates.push(input);
+        const created = await super.createTodo(input);
+        created.createdAt = input.createdAt ?? Date.now();
+        return created;
+      }
+
+      override async updateTodo(
+        input: UpdateTodoInput,
+      ): Promise<RemoteTodoItem> {
+        receivedUpdates.push(input);
+        const updated = await super.updateTodo(input);
+        updated.createdAt = input.createdAt ?? Date.now();
+        return updated;
+      }
+    }
+
+    const originalCreatedAt = new Date(2025, 0, 10, 9, 15, 0).getTime();
+    const localNewDateTs = parseLocalDateTime('2025-02-14')!;
+    const file = new InMemoryFileAdapter(
+      '- [ ] Local task with created date ➕ 2025-02-14\n',
+      1000,
+      true,
+    );
+    const provider = new CreatedAtTrackingProvider();
+    provider.items.set('remote-1', {
+      id: 'remote-1',
+      tag: 'e-r1',
+      title: 'Existing remote task',
+      completed: false,
+      completedAt: null,
+      dueAt: null,
+      firstRemindAt: null,
+      recurrence: null,
+      createdAt: originalCreatedAt,
+      updatedAt: originalCreatedAt,
+      subtasks: [],
+      notes: [],
+    });
+
+    const settings: PluginSettings = {
+      ...DEFAULT_SETTINGS,
+      writeCreatedDate: true,
+      requestIntervalMs: 0,
+    };
+    let state: SyncState = { ...DEFAULT_SYNC_STATE, records: {} };
+    const engine = new ThreeWaySyncEngine(
+      file,
+      () => provider,
+      () => settings,
+      () => state,
+      async (next) => {
+        state = next;
+      },
+    );
+
+    // 1. Initial full sync: pushes local new task with createdAt & pulls remote-1
+    await engine.sync();
+    expect(receivedCreates).toHaveLength(1);
+    expect(receivedCreates[0]?.createdAt).toBe(localNewDateTs);
+    expect(state.records['remote-1']?.createdAt).toBe(originalCreatedAt);
+    expect(file.content).toContain(
+      'Existing remote task ➕ 2025-01-10 ^mi-remote-1',
+    );
+
+    // 2. Edit remote-1 locally and run incremental sync (Case 4: remote returns empty items)
+    file.content = file.content.replace(
+      'Existing remote task',
+      'Existing remote task edited',
+    );
+    file.mtime += 1000;
+    const s2 = await engine.sync();
+    expect(s2.updatedRemote).toBe(1);
+    expect(receivedUpdates).toHaveLength(1);
+    expect(receivedUpdates[0]?.id).toBe('remote-1');
+    expect(receivedUpdates[0]?.createdAt).toBe(originalCreatedAt);
+    expect(state.records['remote-1']?.createdAt).toBe(originalCreatedAt);
+
+    // 3. Remote deletes remote-1 while local edits it -> conflict recreate preserves originalCreatedAt
+    simulateRemoteDeletedId = 'remote-1';
+    file.content = file.content.replace(
+      'Existing remote task edited',
+      'Existing remote task recreated',
+    );
+    file.mtime += 1000;
+    const s3 = await engine.sync();
+    expect(s3.createdRemote).toBe(1);
+    expect(s3.conflictsResolved).toBe(1);
+    expect(receivedCreates).toHaveLength(2);
+    expect(receivedCreates[1]?.createdAt).toBe(originalCreatedAt);
+    const recreatedId = Array.from(provider.items.values()).find(
+      (item) => item.title === 'Existing remote task recreated',
+    )?.id;
+    expect(recreatedId).toBeTruthy();
+    expect(state.records[recreatedId!]?.createdAt).toBe(originalCreatedAt);
+  });
 });

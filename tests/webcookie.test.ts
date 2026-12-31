@@ -9,8 +9,12 @@ import {
   buildFlatTodoRecordEnvelope,
   parseRemoteTodoRecord,
 } from '../src/providers/todo-record';
+import { HyperConnectProvider } from '../src/providers/hyperconnect';
 import { WebCookieProvider } from '../src/providers/webcookie';
-import type { WebCookieCredentials } from '../src/types';
+import type {
+  HyperConnectCredentials,
+  WebCookieCredentials,
+} from '../src/types';
 
 function makeResponse(
   status: number,
@@ -299,5 +303,183 @@ describe('WebCookie credentials & native /todo/v1/user/records provider', () => 
         : '';
     expect(new URLSearchParams(updateBody).get('previousETag')).toBe('e2');
     expect(new URLSearchParams(deleteBody).get('prevETag')).toBe('e3');
+  });
+
+  it('preserves createdAt in buildFlatTodoRecordEnvelope and provider create/update responses', async () => {
+    const historicalTs = 1736467200000;
+    const entityTs = 1735689600000;
+
+    // 1. buildFlatTodoRecordEnvelope priority: existingEntity.createTime > input.createdAt > now
+    const envFromInput = buildFlatTodoRecordEnvelope({
+      title: 'Keep input createdAt',
+      completed: false,
+      dueAt: null,
+      recurrence: null,
+      createdAt: historicalTs,
+      subtasks: [],
+      notes: [],
+    });
+    expect(
+      (envFromInput.contentJson as Record<string, unknown>).createTime,
+    ).toBe(historicalTs);
+
+    const envFromEntity = buildFlatTodoRecordEnvelope(
+      {
+        title: 'Keep entity createTime',
+        completed: false,
+        dueAt: null,
+        recurrence: null,
+        createdAt: historicalTs,
+        subtasks: [],
+        notes: [],
+      },
+      { createTime: entityTs },
+    );
+    expect(
+      (envFromEntity.contentJson as Record<string, unknown>).createTime,
+    ).toBe(entityTs);
+
+    const envZeroEntity = buildFlatTodoRecordEnvelope(
+      {
+        title: 'Fallback when entity createTime is 0',
+        completed: false,
+        dueAt: null,
+        recurrence: null,
+        createdAt: historicalTs,
+        subtasks: [],
+        notes: [],
+      },
+      { createTime: 0 },
+    );
+    expect(
+      (envZeroEntity.contentJson as Record<string, unknown>).createTime,
+    ).toBe(historicalTs);
+
+    // 2. WebCookieProvider preserves createdAt in request payload & returned item
+    const webCreds: WebCookieCredentials = {
+      cookie: 'userId=10001; serviceToken=st_web; i.mi.com_ph=xsrf_web',
+      userId: '10001',
+      serviceToken: 'st_web',
+      xsrfToken: 'xsrf_web',
+    };
+    const reqSpy = vi
+      .spyOn(obsidian, 'requestUrl')
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          JSON.stringify({
+            result: 'ok',
+            code: 0,
+            data: { record: { id: '9100', eTag: 'e1', status: 'normal' } },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          JSON.stringify({
+            result: 'ok',
+            code: 0,
+            data: { record: { id: '9100', eTag: 'e2', status: 'normal' } },
+          }),
+        ),
+      );
+
+    const webProvider = new WebCookieProvider(
+      'i.mi.com',
+      () => webCreds,
+      () => {},
+    );
+    const webCreated = await webProvider.createTodo({
+      title: 'Web created with date',
+      completed: false,
+      dueAt: null,
+      recurrence: null,
+      createdAt: historicalTs,
+      subtasks: [],
+      notes: [],
+    });
+    expect(webCreated.createdAt).toBe(historicalTs);
+
+    const webUpdated = await webProvider.updateTodo({
+      id: '9100',
+      tag: 'e1',
+      title: 'Web updated without rawEntity',
+      completed: false,
+      dueAt: null,
+      recurrence: null,
+      createdAt: historicalTs,
+      subtasks: [],
+      notes: [],
+    });
+    expect(webUpdated.createdAt).toBe(historicalTs);
+
+    const updateReq = reqSpy.mock.calls[1]?.[0];
+    const updateBody =
+      typeof updateReq === 'object' && typeof updateReq.body === 'string'
+        ? updateReq.body
+        : '';
+    const sentRecord = JSON.parse(
+      new URLSearchParams(updateBody).get('record') ?? '{}',
+    ) as { contentJson?: { createTime?: number } };
+    expect(sentRecord.contentJson?.createTime).toBe(historicalTs);
+
+    // 3. HyperConnectProvider preserves createdAt in create/update responses
+    const hcCreds: HyperConnectCredentials = {
+      userId: '10001',
+      cUserId: 'c10001',
+      serviceToken: 'st_hc',
+      ssecurity: 'MDEyMzQ1Njc4OWFiY2RlZg==',
+      deviceId: 'pc_test',
+    };
+    reqSpy
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          '@json:' +
+            JSON.stringify({
+              code: 0,
+              data: { record: { id: '9200', eTag: 'hc1', status: 'normal' } },
+            }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          '@json:' +
+            JSON.stringify({
+              code: 0,
+              data: { record: { id: '9200', eTag: 'hc2', status: 'normal' } },
+            }),
+        ),
+      );
+
+    const hcProvider = new HyperConnectProvider(
+      'noteapi.micloud.xiaomi.net',
+      () => hcCreds,
+    );
+    const hcCreated = await hcProvider.createTodo({
+      title: 'HC created with date',
+      completed: false,
+      dueAt: null,
+      recurrence: null,
+      createdAt: historicalTs,
+      subtasks: [],
+      notes: [],
+    });
+    expect(hcCreated.createdAt).toBe(historicalTs);
+
+    const hcUpdated = await hcProvider.updateTodo({
+      id: '9200',
+      tag: 'hc1',
+      title: 'HC updated without rawEntity',
+      completed: false,
+      dueAt: null,
+      recurrence: null,
+      createdAt: historicalTs,
+      subtasks: [],
+      notes: [],
+    });
+    expect(hcUpdated.createdAt).toBe(historicalTs);
   });
 });

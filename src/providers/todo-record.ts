@@ -162,6 +162,32 @@ export function parseRemoteTodoRecord(
   };
 }
 
+export function extractRawCreateTime(raw?: RawTodoEnvelope): number {
+  if (!raw?.contentJson || typeof raw.contentJson !== 'object') return 0;
+  const contentJson = raw.contentJson;
+  const entity =
+    contentJson.entity && typeof contentJson.entity === 'object'
+      ? (contentJson.entity as Record<string, unknown>)
+      : contentJson;
+  const ts = asNumber(entity.createTime, 0);
+  return ts > 0 ? ts : 0;
+}
+
+export function resolvePreservedCreateTime(
+  raw?: RawTodoEnvelope,
+  rawEntity?: Record<string, unknown>,
+  inputCreatedAt?: number,
+  fallback = Date.now(),
+): number {
+  const fromRaw = extractRawCreateTime(raw);
+  if (fromRaw > 0) return fromRaw;
+  const fromEntity = asNumber(rawEntity?.createTime, 0);
+  if (fromEntity > 0) return fromEntity;
+  const fromInput = asNumber(inputCreatedAt, 0);
+  if (fromInput > 0) return fromInput;
+  return fallback;
+}
+
 export function buildFlatTodoRecordEnvelope(
   input: CreateTodoInput,
   existingEntity?: Record<string, unknown>,
@@ -174,11 +200,17 @@ export function buildFlatTodoRecordEnvelope(
   const dueAt = input.dueAt ?? 0;
   const hasRemind = dueAt > 0;
   const repeatCode = input.recurrence ? REPEAT_TO_XIAOMI[input.recurrence] : 0;
+  const resolvedCreateTime = resolvePreservedCreateTime(
+    undefined,
+    existingEntity,
+    input.createdAt,
+    now,
+  );
 
   const base: Record<string, unknown> = {
     listType: 0,
     customSortId: 1048576,
-    createTime: now,
+    createTime: resolvedCreateTime,
     inputType: 0,
     expireTime: 0,
     hideType: 0,
@@ -190,6 +222,7 @@ export function buildFlatTodoRecordEnvelope(
     id: 0,
     ...(existingEntity ?? {}),
   };
+  base.createTime = resolvedCreateTime;
 
   if (input.subtasks.length > 0) {
     base.listType = 1;

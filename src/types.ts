@@ -41,6 +41,7 @@ export interface CreateTodoInput {
   completed: boolean;
   dueAt: number | null;
   recurrence: RecurrenceRule;
+  createdAt?: number;
   subtasks: RemoteSubtaskItem[];
   notes: string[];
 }
