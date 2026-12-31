@@ -21,8 +21,8 @@
 
 | Provider | 域名与核心端点 | 当前状态 | 上次探活时间 | 探活模式 | 实测结论与备注 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `HyperConnectProvider` | `noteapi.micloud.xiaomi.net/mic/todo/pc/v1/user/records` | `Healthy` | 2026-12-29 13:48 | `authenticated-read-only` | 单次 `serviceToken` 寿命约 24h（23h 可用、40h 返回 `401`）；实测纯 `sid=micloud` 隔离下 `passToken` 可连续重复静默续签并立即 `HTTP 200` 可用 |
-| `WebCookieProvider` | `i.mi.com/todo/v1/user/records` | `Healthy` | 2026-12-30 10:10 | `browser-e2e-crud` | 已升级至新版 `i.mi.com` 原生待办接口（明文 JSON，完整支持提醒/重复/子待办/单步删除），支持独立 `sid=i.mi.com` 扫码登录与静默续签 |
+| `HyperConnectProvider` | `noteapi.micloud.xiaomi.net/mic/todo/pc/v1/user/records` | `Healthy` | 2026-12-31 18:13 | `authenticated-full-rw` | 通过 `0.2.0` UA 静默续签并完成完整读写闭环（去除 `audioFile*` 与 `assets` 冗余字段后创建/读回/删除均 `HTTP 200 / code: 0`）；单次 `serviceToken` 寿命约 24h |
+| `WebCookieProvider` | `i.mi.com/todo/v1/user/records` | `Healthy` | 2026-12-31 18:14 | `authenticated-full-rw` | 通过 `0.2.0` UA 独立 `sid=i.mi.com` 扫码登录并完成原生待办完整读写闭环（去除 `audioFile*` 与 `assets` 冗余字段后创建/读回/单步删除均 `HTTP 200 / code: 0`） |
 
 ---
 

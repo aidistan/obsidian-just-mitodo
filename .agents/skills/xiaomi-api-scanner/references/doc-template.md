@@ -20,7 +20,7 @@
 | Provider | 域名与核心端点 | 当前状态 | 上次探活时间 | 探活模式 | 实测结论与备注 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `HyperConnectProvider` | `noteapi.micloud.xiaomi.net/mic/todo/pc/v1/user/records` | `<status>` | `YYYY-MM-DD HH:mm` | `authenticated-full-rw` / `unauthenticated-degraded` | `<summary>` |
-| `WebCookieProvider` | `i.mi.com/note/full/page/` | `<status>` | `YYYY-MM-DD HH:mm` | `authenticated-full-rw` / `unauthenticated-degraded` | `<summary>` |
+| `WebCookieProvider` | `i.mi.com/todo/v1/user/records` | `<status>` | `YYYY-MM-DD HH:mm` | `authenticated-full-rw` / `unauthenticated-degraded` | `<summary>` |
 
 ---
 
@@ -34,9 +34,9 @@
 
 ### 2. 备用通道：`WebCookieProvider`（`src/providers/webcookie.ts`）
 - **域名与区域**
-- **认证、Set-Cookie 捕获与防 CSRF 机制**
-- **主要端点与删除契约**
-- **能力边界与降级策略**
+- **认证（独立 `sid=i.mi.com` 扫码与静默续签）、`Set-Cookie` 捕获与防 CSRF 机制**
+- **主要端点（原生待办 `/todo/v1/user/records`）与更新/删除契约（`previousETag` / `prevETag`）**
+- **子待办格式与实体共享映射**
 
 ---
 

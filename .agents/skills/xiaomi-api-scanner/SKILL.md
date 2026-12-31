@@ -25,7 +25,7 @@ description: >-
 1. 检查 `docs/xiaomi-api.md` 是否存在：
    - 若不存在，参考 [doc-template.md](./references/doc-template.md) 准备新建该文档。
    - 若已存在，读取其中的「上游项目追踪表」与「Provider 健康状态总览」，记录各上游仓库的 `last_synced_commit` 与上次探活时间。
-2. 读取 `docs/design.md`，并检查 `src/providers/` 下的全部 Provider 实现（当前为 `hyperconnect.ts`、`webcookie.ts`），汇总当前已接入的 `TodoProvider` 清单、使用的域名、端点路径、加密签名方式及字段映射。
+2. 读取 `docs/design.md`，并检查 `src/providers/` 下的全部实现（当前包含 `hyperconnect.ts`、`webcookie.ts` 以及共享模块 `todo-record.ts`、`xiaomi-auth.ts`），汇总当前已接入的 `TodoProvider` 清单、使用的域名、端点路径、加密签名方式及字段映射。
 
 ### 步骤 2：公开情报嗅探（发现新 API 与社区动态）
 
@@ -62,7 +62,7 @@ description: >-
    node .agents/skills/xiaomi-api-scanner/scripts/probe.mjs
    ```
    - 脚本默认读取项目根目录 `.env.local` 中的测试账号凭据，对每个 Provider 执行**完整读写闭环探活**（读列表 → 创建 `[API-PROBE]` 临时待办 → 验证读回 → `finally` 中立即删除清理）。
-   - 若某通道返回 `401` 且 `.env.local` 中存有 `XIAOMI_PASS_TOKEN`，脚本会自动调用 `scripts/auth.mjs` 执行**静默续期**并重试，无需重新扫码。
+   - 若某通道返回 `401` 且 `.env.local` 中存有对应通道的独立 `passToken`（HyperConnect 为 `XIAOMI_PASS_TOKEN`，WebCookie 为 `XIAOMI_WEB_PASS_TOKEN`），脚本会自动调用 `scripts/auth.mjs` 执行**静默续期**并重试，无需重新扫码。
    - 如需仅排查只读接口或单个通道，可附加 `--read-only` 或 `--provider hyperconnect` / `--provider webcookie`。
 2. **未配置凭据或 `passToken` 失效时的自动扫码引导（双通道严格隔离）**：
    - 若 `.env.local` 不存在、凭据缺失或静默续期失败，**按通道分别运行独立扫码**（严禁拿同一个 `passToken` 跨 `sid=micloud` 与 `sid=i.mi.com` 混换，否则会触发 `code: 70016` 吊销）：
@@ -72,7 +72,7 @@ description: >-
      # 备用通道（sid=i.mi.com，原生网页待办 /todo/v1/user/records）
      node .agents/skills/xiaomi-api-scanner/scripts/auth.mjs --provider webcookie
      ```
-   - 脚本使用 `APP/Just MiTodo APPV/<package.json version> Chrome/144.0.7559.111`（避免纯自定义 UA 触发 `70036`），在 `127.0.0.1` 启动一次性二维码展示页并自动拉起浏览器，扫码确认后将对应通道的独立 `deviceId`、`passToken` 与凭据写入 `.env.local`。
+   - 脚本动态读取 `package.json` 版本号拼接 `APP/Just MiTodo APPV/<package.json version> Chrome/144.0.7559.111`（避免纯自定义 UA 触发 `70036`，同时便于在发版后顺带验证最新版本号 UA；插件本体则在凭据中持久化登录时的 `userAgent` 以防升版掉登录），在 `127.0.0.1` 启动一次性二维码展示页并自动拉起浏览器，扫码确认后将对应通道的独立 `deviceId`、`passToken` 与凭据写入 `.env.local`。
    - 若当前环境无法交互扫码，则默认降级为**无凭据端点探活**（检查 DNS、TLS 与 HTTP 状态码，区分 `404/410` 下线与 `401/302` 正常鉴权）并记录降级结果。
 3. **失效定性（临时 vs 永久）与处置协商**：
    - 当任一 Provider 探活失败时，结合脚本返回的 HTTP 状态码、业务错误码、重试结果以及上游仓库 Issues / 社区讨论，做出如下分级研判：

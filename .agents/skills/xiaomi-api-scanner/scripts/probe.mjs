@@ -316,11 +316,7 @@ function buildProbeTodoRecord(title) {
       source: 0,
       localStatus: 0,
       serverStatus: 0,
-      audioFileField: "",
-      audioFileName: "",
-      audioFileSize: 0,
       id: 0,
-      assets: [],
     },
   };
 }
@@ -746,9 +742,6 @@ async function probeWebCookie(fileVars, readOnly, envPath = "") {
         source: 0,
         localStatus: 0,
         serverStatus: 0,
-        audioFileField: "",
-        audioFileName: "",
-        audioFileSize: 0,
         id: 0,
         content: `[API-PROBE] ${new Date(now).toISOString()}`,
         plainText: `[API-PROBE] ${new Date(now).toISOString()}`,
@@ -758,7 +751,6 @@ async function probeWebCookie(fileVars, readOnly, envPath = "") {
         remindTime: 0,
         firstRemindTime: 0,
         remindRepeatType: 0,
-        assets: [],
       },
     });
     const form = new URLSearchParams({

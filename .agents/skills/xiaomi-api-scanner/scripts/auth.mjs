@@ -6,22 +6,25 @@
  *   1. Starts a one-shot local HTTP page (127.0.0.1:<random-port>) displaying
  *      the Xiaomi QR code and live scan status, and opens it automatically via
  *      xdg-open (Linux) / open (macOS) / start (Windows).
- *   2. After the user scans & confirms on their phone, extracts:
- *      - Long-lived passToken + deviceId (for future silent refresh)
- *      - HyperConnectProvider credentials (sid=micloud -> serviceToken + ssecurity)
- *      - WebCookieProvider credentials (sid=i.mi.com -> Cookie + i.mi.com_ph XSRF)
+ *   2. After the user scans & confirms on their phone, extracts isolated
+ *      per-provider credentials (never sharing one passToken across sid values):
+ *      - `--provider hyperconnect` (default): sid=micloud -> XIAOMI_DEVICE_ID,
+ *        XIAOMI_PASS_TOKEN, XIAOMI_HC_SERVICE_TOKEN, XIAOMI_HC_SSECURITY
+ *      - `--provider webcookie`: sid=i.mi.com -> XIAOMI_WEB_DEVICE_ID,
+ *        XIAOMI_WEB_PASS_TOKEN, XIAOMI_WEB_COOKIE, XIAOMI_WEB_XSRF_TOKEN
  *   3. Persists all credentials into `.env.local` (strictly redacted in all logs).
  *
  * Usage:
  *   node .agents/skills/xiaomi-api-scanner/scripts/auth.mjs [options]
  *
  * Options:
- *   --force, --qr   Force a new QR code scan even if passToken exists
- *   --refresh       Only attempt silent refresh via passToken (no QR fallback)
- *   --no-open       Do not auto-open browser (print local URL only)
- *   --timeout <sec> QR scan timeout in seconds (default: 300)
- *   --env <path>    Path to .env.local (default: ./.env.local)
- *   --help, -h      Show help
+ *   --provider <name> Target provider: hyperconnect (default) | webcookie
+ *   --force, --qr     Force a new QR code scan even if passToken exists
+ *   --refresh         Only attempt silent refresh via passToken (no QR fallback)
+ *   --no-open         Do not auto-open browser (print local URL only)
+ *   --timeout <sec>   QR scan timeout in seconds (default: 300)
+ *   --env <path>      Path to .env.local (default: ./.env.local)
+ *   --help, -h        Show help
  */
 
 import { spawn } from "node:child_process";
