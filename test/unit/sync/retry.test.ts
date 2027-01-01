@@ -17,7 +17,21 @@ describe('sync/retry', () => {
     expect(isRetryableError(new ProviderApiError('server error', 503))).toBe(
       true,
     );
-    expect(isRetryableError(new ProviderApiError('network'))).toBe(true);
+    expect(isRetryableError(new ProviderApiError('protocol error'))).toBe(
+      false,
+    );
+    expect(
+      isRetryableError(
+        new ProviderApiError('explicit retryable', undefined, undefined, true),
+      ),
+    ).toBe(true);
+    expect(
+      isRetryableError(
+        new ProviderApiError('explicit non-retryable', 503, undefined, false),
+      ),
+    ).toBe(false);
+    expect(isRetryableError(new SyntaxError('Unexpected token'))).toBe(false);
+    expect(isRetryableError(new RangeError('Invalid range'))).toBe(false);
     expect(isRetryableError(new Error('ECONNRESET'))).toBe(true);
   });
 

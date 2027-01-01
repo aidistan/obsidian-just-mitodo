@@ -1,7 +1,6 @@
 import { getLanguage } from 'obsidian';
 
-export const LOCALES = {
-  en: {
+const EN_LOCALE = {
     // Commands
     cmdSyncNow: 'Sync now',
     cmdDryRun: 'Preview and sync changes',
@@ -17,6 +16,8 @@ export const LOCALES = {
       'Just MiTodo: Not logged in. Please log in from plugin settings.',
     syncAuthExpired:
       'Just MiTodo: Session expired. Please log in again in plugin settings.',
+    syncCancelledConfigChanged:
+      'Just MiTodo: Sync cancelled because plugin settings changed.',
     syncFailed: (msg: string) => `Just MiTodo: Sync failed — ${msg}`,
     syncUnknownError: 'Unknown error',
     syncSummaryCreatedLocal: (n: number) => `pulled ${n} new`,
@@ -72,12 +73,21 @@ export const LOCALES = {
       'Edited in the cloud, deleted locally → keep cloud version',
     dryRunDetailDuplicateAnchor: (id: string) =>
       `Duplicate ^mi-${id} anchor detected → split as a new cloud todo`,
+    dryRunDetailOrphanAnchor: (id: string) =>
+      `Orphan ^mi-${id} anchor not found in the cloud → recreate as a new cloud todo`,
     dryRunDetailRemoteNewer: (title: string) =>
       `Cloud version is newer → overwrite "${title}"`,
     dryRunDetailLocalNewer: (title: string) =>
       `Local version is newer → overwrite "${title}"`,
     dryRunExecuteNow: 'Execute sync now',
     dryRunClose: 'Close',
+    dryRunSummaryHeader: (
+      total: number,
+      conflicts: number,
+      localCount: number,
+      remoteCount: number,
+    ) =>
+      `Total ${total} changes: ${conflicts} conflicts · ${localCount} local · ${remoteCount} cloud`,
 
     // Settings sections
     secAccount: 'Account & provider',
@@ -172,8 +182,19 @@ export const LOCALES = {
     settingDebugLogDesc:
       'Print redacted sync decisions and API summaries to the developer console.',
     validationMinInteger: (min: number) => `Must be an integer >= ${min}.`,
-  },
-  zh: {
+    validationDefaultTag:
+      'Default tag must be a single tag without spaces (e.g. #inbox).',
+};
+
+type LocaleSchema = {
+  readonly [K in keyof typeof EN_LOCALE]: (typeof EN_LOCALE)[K] extends (
+    ...args: infer A
+  ) => infer R
+    ? (...args: A) => R
+    : string;
+};
+
+const ZH_LOCALE = {
     // Commands
     cmdSyncNow: '立即同步',
     cmdDryRun: '预览并同步变更',
@@ -188,6 +209,7 @@ export const LOCALES = {
     syncNotLoggedIn: 'Just MiTodo：尚未登录，请在插件设置中登录小米账号。',
     syncAuthExpired:
       'Just MiTodo：小米登录态已过期，请在插件设置中重新登录。',
+    syncCancelledConfigChanged: 'Just MiTodo：配置已变更，本次同步已取消。',
     syncFailed: (msg: string) => `Just MiTodo：同步失败 — ${msg}`,
     syncUnknownError: '未知错误',
     syncSummaryCreatedLocal: (n: number) => `拉取 ${n} 条`,
@@ -241,12 +263,21 @@ export const LOCALES = {
     dryRunDetailKeepRemote: '云端已修改且本地已删除 → 保留云端',
     dryRunDetailDuplicateAnchor: (id: string) =>
       `检测到重复锚点 ^mi-${id} → 拆分为新的云端待办`,
+    dryRunDetailOrphanAnchor: (id: string) =>
+      `孤儿锚点 ^mi-${id} 在云端不存在 → 保守重建为新的云端待办`,
     dryRunDetailRemoteNewer: (title: string) =>
       `云端较新 → 覆盖「${title}」`,
     dryRunDetailLocalNewer: (title: string) =>
       `本地较新 → 覆盖「${title}」`,
     dryRunExecuteNow: '立即执行同步',
     dryRunClose: '关闭',
+    dryRunSummaryHeader: (
+      total: number,
+      conflicts: number,
+      localCount: number,
+      remoteCount: number,
+    ) =>
+      `共 ${total} 项变更：冲突 ${conflicts} / 本地变更 ${localCount} / 云端变更 ${remoteCount}`,
 
     // Settings sections
     secAccount: '账号与通道',
@@ -334,10 +365,15 @@ export const LOCALES = {
     settingDebugLogName: '调试日志',
     settingDebugLogDesc: '开启后在开发者控制台输出脱敏后的同步决策与接口摘要。',
     validationMinInteger: (min: number) => `请输入大于或等于 ${min} 的整数。`,
-  },
-} as const;
+    validationDefaultTag: '默认标签必须为不含空格的单个标签（例如 #inbox）。',
+} satisfies LocaleSchema;
 
-type LocaleKey = keyof typeof LOCALES.en;
+export const LOCALES: Record<'en' | 'zh', LocaleSchema> = {
+  en: EN_LOCALE,
+  zh: ZH_LOCALE,
+};
+
+type LocaleKey = keyof LocaleSchema;
 
 function resolveLocale(): 'zh' | 'en' {
   try {
@@ -348,7 +384,7 @@ function resolveLocale(): 'zh' | 'en' {
   }
 }
 
-export function t<K extends LocaleKey>(key: K): (typeof LOCALES.en)[K] {
+export function t<K extends LocaleKey>(key: K): LocaleSchema[K] {
   const locale = resolveLocale();
-  return LOCALES[locale][key] as (typeof LOCALES.en)[K];
+  return LOCALES[locale][key];
 }

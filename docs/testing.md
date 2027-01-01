@@ -34,23 +34,28 @@
 
 | 测试文件（`test/unit/` 下） | 核心覆盖范围与对应模块 |
 | :--- | :--- |
-| `markdown/tokens.test.ts` | 日期/时间解析、Emoji & Dataview 双格式 Token 格式化、5 类重复周期解析、`defaultTag` 规范化与标题清洗（`src/markdown/tokens.ts`） |
-| `markdown/parser.test.ts` | 双格式任务树、子待办/备注、YAML Frontmatter 与 `sectionHeading` 区块边界、按天精度内容哈希（`src/markdown/parser.ts`） |
+| `markdown/tokens.test.ts` | 日期/时间严格合法性解析、Emoji & Dataview 双格式 Token 格式化、5 类重复周期解析、全局元数据清洗、扩展 `🔁` 规则防误吞正文与 `defaultTag` 规范化（`src/markdown/tokens.ts`） |
+| `markdown/parser.test.ts` | 双格式任务树、子待办/备注、YAML Frontmatter、CommonMark 围栏代码块跳过与 `sectionHeading` 区块边界、按天精度内容哈希（`src/markdown/parser.ts`） |
 | `markdown/writer.test.ts` | 新任务双格式输出、无损局部 Patch、跨格式 Reformat、自定义重复规则保留、标题防残留替换与 `applyLineEdits`（`src/markdown/writer.ts`） |
 | `sync/policy.test.ts` | 路径/标题规范化、已完成范围判定与放宽矩阵、防误删基线重置与旧快照回填判定、提醒时分与 `createdAt` 保留（`src/sync/policy.ts`） |
-| `sync/planner.test.ts` | 三路合并全矩阵、并发冲突（Last-Write-Wins）、修改-删除双向冲突、重复 `^mi-<id>` 拆分、已完成保护与配置全路径重排（`src/sync/planner.ts`） |
-| `sync/retry.test.ts` | `AuthExpiredError` 不重试、`429`/`5xx`/网络错误指数退避重试（`src/sync/retry.ts`） |
-| `sync/engine.test.ts` | 三路合并引擎编排：双向 CRUD、`dryRun` 无副作用、自写入防回环、路径/标题往返防误删、配置完整往返、旧快照升级回填与部分失败重试（`src/sync/engine.ts`） |
+| `sync/planner.test.ts` | 三路合并全矩阵、并发冲突（Last-Write-Wins）、修改-删除双向冲突、重复 `^mi-<id>` 拆分、全量孤儿锚点重建、远端元数据保留、已完成保护与配置全路径重排（`src/sync/planner.ts`） |
+| `sync/retry.test.ts` | `AuthExpiredError`、`SyntaxError` 及不可重试 `ProviderApiError` 不重试，`429`/`5xx`/网络错误指数退避重试（`src/sync/retry.ts`） |
+| `sync/engine.test.ts` | 三路合并引擎编排：双向 CRUD、`dryRun` 无副作用、自写入防回环、TOCTOU 并发编辑保护、中途 `AuthExpiredError` 部分落盘、代际失效中止、路径/标题往返防误删、配置完整往返、旧快照升级回填与部分失败重试（`src/sync/engine.ts`） |
 | `providers/crypto.test.ts` | Web Crypto AES-128/256-CBC 加解密、非法密钥长度抛错、SHA-1 签名、`generateDeviceId`、`deriveUDevId` 与 `simpleHash`（`src/providers/crypto.ts`） |
 | `providers/framing.test.ts` | `&&&START&&&` 前缀剥离、十六进制分帧响应解码、`@json:`/加密体解码与雪花大整数防精度丢失 JSON 解析（`src/providers/framing.ts`） |
 | `providers/record-codec.test.ts` | 原生小米待办记录与 `subTodoEntities` JSON 编解码、备注/提醒/5 类重复周期枚举、`localStatus=2` 非删除、folder 过滤与 `createTime` 保留（`src/providers/record-codec.ts`） |
+| `providers/shared.test.ts` | 双通道共享分页护栏（超页中止）、`createTodo` 结果合并、`eTag` 冲突重试（合并 `contentJson` 与二次冲突抛错）及单飞刷新锁（`src/providers/shared.ts`） |
 | `providers/auth.test.ts` | 双通道（`HyperConnect` / `WebCookie`）扫码登录、`deviceId`/`passToken` 严格隔离、`Set-Cookie`（兼容 `string` 与 `string[]`）与遇 `401` 静默续签（`src/providers/auth.ts`） |
 | `providers/hyperconnect.test.ts` | 主力通道 `redirectHost` 多跳持久化、分帧加密拉取、雪花大整数、扁平 `contentJson` 加密上传、`eTag` 冲突重试与错误码识别（`src/providers/hyperconnect.ts`） |
 | `providers/webcookie.test.ts` | 备用通道原生 `/todo/v1/user/records` CRUD、`previousETag`/`prevETag` 与冲突重试、`Set-Cookie` 刷新捕获、UA 复用与 `createdAt` 保留（`src/providers/webcookie.ts`） |
 | `obsidian/credentials.test.ts` | Keychain 凭据读写、双通道隔离、Cookie 解析/合并与 UID 脱敏（`src/obsidian/credentials.ts`） |
+| `obsidian/vault-adapter.test.ts` | 目标文件读取、写入、逐级父目录创建与 `vault.process` 原子更新（`src/obsidian/vault-adapter.ts`） |
 | `obsidian/tasks-format.test.ts` | Obsidian Tasks 插件格式探测（Emoji、Dataview、未知值、未安装与损坏 JSON 降级）（`src/obsidian/tasks-format.ts`） |
 | `obsidian/scheduler.test.ts` | 启动延迟、定时轮询启停、编辑防抖合并与取消、认证失效暂停与 `dispose` 清理（`src/obsidian/scheduler.ts`） |
-| `ui/settings-tab.test.ts` | 设置页声明式控件定义、原生 `file` 控件过滤、标题自动补全、开关联动显隐与数值内联校验（`src/ui/settings-tab.ts`） |
+| `ui/settings-tab.test.ts` | 设置页声明式控件定义、原生 `file` 控件过滤、标题自动补全、开关联动显隐、`hide()` 串行提交与数值/`defaultTag` 内联校验（`src/ui/settings-tab.ts`） |
+| `ui/dry-run-modal.test.ts` | 变更预览弹窗空态、按动作类型分组渲染与顶部计数、执行同步回调与提前关闭忽略（`src/ui/dry-run-modal.ts`） |
+| `ui/qr-login-modal.test.ts` | 二维码登录弹窗初始化、刷新二维码 `flowSeq` 防过期轮询覆盖与关闭中止（`src/ui/qr-login-modal.ts`） |
+| `ui/web-cookie-modal.test.ts` | Web Cookie 粘贴弹窗空值/缺 `serviceToken` 红字拦截与合法凭据提交关闭（`src/ui/web-cookie-modal.ts`） |
 | `i18n.test.ts` | 中英文词典键名完全对齐与 `zh*`/非中文语言回退逻辑（`src/i18n.ts`） |
 | `e2e-safety.test.ts` | E2E 运行时写保护守卫、白名单拦截与运行前后快照审计逻辑（`test/e2e/helpers/safety.ts`） |
 

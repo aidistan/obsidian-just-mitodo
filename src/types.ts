@@ -59,6 +59,12 @@ export interface FetchChangesResult {
   isFullSync: boolean;
 }
 
+export interface SyncRemoteMeta {
+  folderId?: number | string;
+  colorLabel?: number;
+  customSortId?: number;
+}
+
 export interface SyncRecordSnapshot {
   id: string;
   tag: string;
@@ -71,6 +77,7 @@ export interface SyncRecordSnapshot {
   contentHash: string;
   remoteUpdatedAt: number;
   localUpdatedAt: number;
+  remoteMeta?: SyncRemoteMeta;
 }
 
 export interface SyncState {

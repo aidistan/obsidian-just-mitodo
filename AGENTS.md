@@ -63,6 +63,7 @@ src/
     framing.ts               # 小米响应分帧解码、解密与雪花大整数防精度丢失 JSON 解析
     auth.ts                  # 小米账号统一扫码登录与独立 passToken 静默续签
     record-codec.ts          # 原生小米待办实体与 subTodoEntities 共享解析/构造器
+    shared.ts                # 双通道共享分页护栏、create 结果合并、eTag 冲突重试与单飞刷新锁
     hyperconnect.ts          # 主力通道（noteapi.micloud.xiaomi.net + 扫码登录/静默续签）
     webcookie.ts             # 备用通道（i.mi.com/todo/v1/user/records 原生待办 + 扫码登录/静默续签）
   obsidian/

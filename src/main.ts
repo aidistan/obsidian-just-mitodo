@@ -7,7 +7,7 @@ import { ObsidianVaultFileAdapter } from './obsidian/vault-adapter';
 import { HyperConnectProvider } from './providers/hyperconnect';
 import { AuthExpiredError, type TodoProvider } from './providers/provider';
 import { WebCookieProvider } from './providers/webcookie';
-import { ThreeWaySyncEngine } from './sync/engine';
+import { SYNC_STALE_ABORTED, ThreeWaySyncEngine } from './sync/engine';
 import {
   isCompletedScopeWidened,
   normalizeCompletedSinceDate,
@@ -37,6 +37,7 @@ export default class JustMiTodoPlugin extends Plugin {
   webCookieProvider!: WebCookieProvider;
   private syncEngine!: ThreeWaySyncEngine;
   private scheduler!: SyncScheduler;
+  private configGeneration = 0;
 
   async onload(): Promise<void> {
     await this.loadPluginData();
@@ -77,6 +78,8 @@ export default class JustMiTodoPlugin extends Plugin {
       },
       (msg) => this.debugLog(msg),
       async () => (await detectTasksPluginFormat(this.app)).format,
+      400,
+      () => this.configGeneration,
     );
 
     this.scheduler = new SyncScheduler(
@@ -130,11 +133,32 @@ export default class JustMiTodoPlugin extends Plugin {
           return;
         if (!(file instanceof TFile)) return;
         const targetPath = normalizePath(
-          this.settings.targetFilePath || 'MiTodo.md',
+          normalizeTargetFilePath(this.settings.targetFilePath),
         );
         if (file.path !== targetPath) return;
 
         void this.handleTargetFileModified(file);
+      }),
+    );
+
+    // Track target file rename/move without resetting sync baseline
+    this.registerEvent(
+      this.app.vault.on('rename', (file, oldPath) => {
+        if (!(file instanceof TFile)) return;
+        const currentTarget = normalizePath(
+          normalizeTargetFilePath(this.settings.targetFilePath),
+        );
+        if (normalizePath(oldPath) !== currentTarget) return;
+
+        const nextPath = normalizePath(file.path);
+        this.settings.targetFilePath = nextPath;
+        if (this.syncState.syncedTargetFilePath !== undefined) {
+          this.syncState.syncedTargetFilePath = nextPath;
+        }
+        this.debugLog(
+          `[Vault] Target file renamed/moved: ${oldPath} -> ${nextPath}`,
+        );
+        void this.savePluginData();
       }),
     );
 
@@ -165,6 +189,8 @@ export default class JustMiTodoPlugin extends Plugin {
 
   async switchProvider(provider: ProviderType): Promise<void> {
     if (this.settings.provider === provider) return;
+    this.configGeneration += 1;
+    this.scheduler.cancelDebounce();
     this.settings.provider = provider;
     this.syncState.syncTag = null;
     this.scheduler.resumeAuth();
@@ -189,6 +215,7 @@ export default class JustMiTodoPlugin extends Plugin {
       return false;
     }
 
+    this.configGeneration += 1;
     this.settings.targetFilePath = nextFilePath;
     this.settings.sectionHeading = nextSectionHeading;
     this.scheduler.cancelDebounce();
@@ -234,6 +261,8 @@ export default class JustMiTodoPlugin extends Plugin {
         nextSinceDate,
       );
 
+    this.configGeneration += 1;
+    this.scheduler.cancelDebounce();
     this.settings.completedSyncScope = nextScope;
     this.settings.completedSinceDate = nextSinceDate;
 
@@ -321,6 +350,8 @@ export default class JustMiTodoPlugin extends Plugin {
   }
 
   logout(): void {
+    this.configGeneration += 1;
+    this.scheduler.cancelDebounce();
     if (this.settings.provider === 'webcookie') {
       this.credentialStore.clearWebCookieCredentials();
     } else {
@@ -331,6 +362,8 @@ export default class JustMiTodoPlugin extends Plugin {
   }
 
   async resetSyncState(): Promise<void> {
+    this.configGeneration += 1;
+    this.scheduler.cancelDebounce();
     this.syncState = { ...DEFAULT_SYNC_STATE, records: {} };
     await this.savePluginData();
     new Notice(t('stateResetSuccess'));
@@ -382,6 +415,10 @@ export default class JustMiTodoPlugin extends Plugin {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === 'SYNC_IN_PROGRESS') {
         if (manual) new Notice(t('syncAlreadyRunning'));
+        return;
+      }
+      if (msg === SYNC_STALE_ABORTED) {
+        if (manual) new Notice(t('syncCancelledConfigChanged'));
         return;
       }
       new Notice(t('syncFailed')(msg));

@@ -17,6 +17,7 @@ export class ProviderApiError extends Error {
     message: string,
     public readonly httpStatus?: number,
     public readonly apiCode?: number | string,
+    public readonly retryable?: boolean,
   ) {
     super(message);
     this.name = 'ProviderApiError';

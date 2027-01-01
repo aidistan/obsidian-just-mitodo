@@ -28,6 +28,15 @@ export function validateMinInteger(
   return undefined;
 }
 
+export function validateDefaultTag(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (/\s/.test(trimmed)) {
+    return t('validationDefaultTag');
+  }
+  return undefined;
+}
+
 export function getTargetFileHeadingSuggestions(
   app: App,
   targetFilePath: string,
@@ -114,8 +123,10 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
   }
 
   hide(): void {
-    void this.commitTargetChanges();
-    void this.commitCompletedScopeChanges();
+    void (async () => {
+      await this.commitTargetChanges();
+      await this.commitCompletedScopeChanges();
+    })();
   }
 
   getControlValue(key: string): unknown {
@@ -155,11 +166,15 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
         this.plugin.settings.writeCreatedDate = Boolean(value);
         await this.plugin.savePluginData();
         return;
-      case 'defaultTag':
-        this.plugin.settings.defaultTag =
-          typeof value === 'string' ? value.trim() : '';
+      case 'defaultTag': {
+        const trimmed = typeof value === 'string' ? value.trim() : '';
+        if (validateDefaultTag(trimmed) !== undefined) {
+          return;
+        }
+        this.plugin.settings.defaultTag = trimmed;
         await this.plugin.savePluginData();
         return;
+      }
       case 'completedSyncScope':
         await this.commitCompletedScopeChanges(value as CompletedSyncScope);
         this.refreshDomState();
@@ -428,6 +443,7 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
               type: 'text',
               key: 'defaultTag',
               placeholder: t('settingDefaultTagPlaceholder'),
+              validate: (value) => validateDefaultTag(value),
             },
           },
         ],

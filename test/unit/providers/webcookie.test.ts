@@ -203,4 +203,66 @@ describe('providers/webcookie', () => {
       'APP/Just MiTodo APPV/0.2.0 Chrome/144.0.7559.111',
     );
   });
+
+  it('passes refreshed Set-Cookie credentials into same-response 401 silent refresh', async () => {
+    let storedCreds: WebCookieCredentials = makeWebCreds({
+      cookie: 'userId=12345; serviceToken=oldTok; i.mi.com_ph=oldPh',
+      passToken: 'pt-123',
+      deviceId: 'wb_deadbeef',
+    });
+
+    vi.spyOn(obsidian, 'requestUrl')
+      // 1. Initial GET returns 401 with rotated Set-Cookie (new cUserId)
+      .mockResolvedValueOnce(
+        makeResponse(401, '', {
+          'set-cookie': 'cUserId=freshCUser; Path=/',
+        }),
+      )
+      // 2. serviceLogin silent refresh request
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          `&&&START&&&${JSON.stringify({
+            code: 0,
+            userId: '12345',
+            cUserId: 'freshCUser',
+            ssecurity: 'c2VjcmV0MTIzNDU2Nzg5MA==',
+            nonce: '123456789012345678',
+            location: 'https://i.mi.com/sts?ticket=ok',
+          })}`,
+        ),
+      )
+      // 3. sts callback
+      .mockResolvedValueOnce(
+        makeResponse(200, '', {
+          'set-cookie': [
+            'serviceToken=newTok; Path=/',
+            'i.mi.com_ph=newPh; Path=/',
+          ] as unknown as string,
+        }),
+      )
+      // 4. Retried GET succeeds
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          JSON.stringify({
+            code: 0,
+            data: { records: [], hasMore: false },
+          }),
+        ),
+      );
+
+    const provider = new WebCookieProvider(
+      'i.mi.com',
+      () => storedCreds,
+      (next) => {
+        storedCreds = next;
+      },
+    );
+
+    const res = await provider.fetchChanges();
+    expect(res.items).toEqual([]);
+    expect(storedCreds.cookie).toContain('cUserId=freshCUser');
+    expect(storedCreds.serviceToken).toBe('newTok');
+  });
 });

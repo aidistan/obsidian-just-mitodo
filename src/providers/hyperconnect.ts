@@ -24,19 +24,42 @@ import {
   asNumber,
   asString,
   buildFlatTodoRecordEnvelope,
-  parseRemoteTodoRecord,
-  resolvePreservedCreateTime,
-  type RawTodoEnvelope,
 } from './record-codec';
+import {
+  createSingleFlightRefresh,
+  executeDeleteWithETagRetry,
+  executeUpdateWithETagRetry,
+  mergeCreateTodoResult,
+  paginateTodoChanges,
+} from './shared';
 
 export type { QrLoginSession };
 
 const TODO_PC_PATH = '/mic/todo/pc/v1/user/records';
+const ALLOWED_REDIRECT_HOST_RE = /^(?:[a-z0-9-]+\.)+micloud\.xiaomi\.net$/i;
+
+function validateRedirectHost(rawHost: string): string {
+  const nextHost = rawHost.replace(/^https?:\/\//i, '').replace(/\/+$/, '').trim();
+  if (
+    !nextHost ||
+    /[/:@]/.test(nextHost) ||
+    !ALLOWED_REDIRECT_HOST_RE.test(nextHost)
+  ) {
+    throw new ProviderApiError(
+      `Rejected untrusted HyperConnect redirectHost: ${rawHost}`,
+      undefined,
+      undefined,
+      false,
+    );
+  }
+  return nextHost;
+}
 
 export class HyperConnectProvider implements TodoProvider {
   readonly id = 'hyperconnect';
   private requestCount = 0;
-  private refreshPromise: Promise<HyperConnectCredentials | null> | null = null;
+  private readonly singleFlightRefresh =
+    createSingleFlightRefresh<HyperConnectCredentials | null>();
 
   constructor(
     private host: string,
@@ -67,13 +90,12 @@ export class HyperConnectProvider implements TodoProvider {
     if (!creds.passToken || !creds.userId || !creds.deviceId) {
       return null;
     }
-    if (this.refreshPromise) {
-      return this.refreshPromise;
-    }
 
-    const run = (async (): Promise<HyperConnectCredentials | null> => {
+    return this.singleFlightRefresh(async () => {
       try {
-        this.debugLog('[HyperConnect] Attempting silent token refresh via passToken');
+        this.debugLog(
+          '[HyperConnect] Attempting silent token refresh via passToken',
+        );
         const refreshUa = creds.userAgent || HYPERCONNECT_UA;
         const refreshed = await exchangeXiaomiServiceToken({
           passToken: creds.passToken!,
@@ -100,13 +122,8 @@ export class HyperConnectProvider implements TodoProvider {
         const msg = err instanceof Error ? err.message : String(err);
         this.debugLog(`[HyperConnect] Silent token refresh failed: ${msg}`);
         return null;
-      } finally {
-        this.refreshPromise = null;
       }
-    })();
-
-    this.refreshPromise = run;
-    return run;
+    });
   }
 
   private async request(
@@ -206,15 +223,13 @@ export class HyperConnectProvider implements TodoProvider {
         (typeof data.redirectHost === 'string' ? data.redirectHost : '');
 
       if (redirectHost) {
-        const nextHost = redirectHost.replace(/^https?:\/\//, '').trim();
-        if (nextHost) {
-          currentHost = nextHost;
-          if (this.host !== nextHost) {
-            this.host = nextHost;
-            this.onHostRedirect?.(nextHost);
-          }
-          continue;
+        const nextHost = validateRedirectHost(redirectHost);
+        currentHost = nextHost;
+        if (this.host !== nextHost) {
+          this.host = nextHost;
+          this.onHostRedirect?.(nextHost);
         }
+        continue;
       }
 
       const code = asNumber(data.code, -1);
@@ -242,71 +257,26 @@ export class HyperConnectProvider implements TodoProvider {
       return data;
     }
 
-    throw new ProviderApiError('Too many redirectHost hops');
+    throw new ProviderApiError(
+      'Too many redirectHost hops',
+      undefined,
+      undefined,
+      false,
+    );
   }
 
   async fetchChanges(syncTag?: string | null): Promise<FetchChangesResult> {
-    const items: RemoteTodoItem[] = [];
-    const deletedIds: string[] = [];
-    let currentToken = syncTag || undefined;
-    const isFullSync = !currentToken;
-    let nextSyncTag: string | null = syncTag ?? null;
-
-    // Loop up to 20 pages to guard against runaway pagination
-    for (let page = 0; page < 20; page++) {
-      const data = await this.request('GET', TODO_PC_PATH, {
-        limit: '100',
-        syncToken: currentToken,
-      });
-
-      const payload =
-        data.data && typeof data.data === 'object'
-          ? (data.data as Record<string, unknown>)
-          : {};
-      const records = Array.isArray(payload.records)
-        ? (payload.records as RawTodoEnvelope[])
-        : [];
-
-      for (const raw of records) {
-        const parsed = parseRemoteTodoRecord(raw);
-        if (!parsed) continue;
-        if (parsed.deleted) {
-          deletedIds.push(parsed.id);
-        } else {
-          items.push(parsed);
-        }
-      }
-
-      const rawNextToken = payload.syncToken;
-      const serializedToken =
-        rawNextToken === undefined || rawNextToken === null
-          ? null
-          : typeof rawNextToken === 'string'
-            ? rawNextToken
-            : JSON.stringify(rawNextToken);
-
-      if (serializedToken) {
-        nextSyncTag = serializedToken;
-      }
-
-      const hasMore =
-        payload.hasMore === true ||
-        (records.length >= 100 &&
-          serializedToken !== null &&
-          serializedToken !== currentToken);
-
-      if (!hasMore || !serializedToken) {
-        break;
-      }
-      currentToken = serializedToken;
-    }
-
-    return {
-      items,
-      deletedIds,
-      nextSyncTag,
-      isFullSync,
-    };
+    return paginateTodoChanges({
+      providerLabel: 'HyperConnect',
+      pageSize: 100,
+      syncTag,
+      debugLog: this.debugLog,
+      fetchPage: (token) =>
+        this.request('GET', TODO_PC_PATH, {
+          limit: '100',
+          syncToken: token,
+        }),
+    });
   }
 
   async createTodo(input: CreateTodoInput): Promise<RemoteTodoItem> {
@@ -314,125 +284,32 @@ export class HyperConnectProvider implements TodoProvider {
     const data = await this.request('POST', TODO_PC_PATH, {
       record: JSON.stringify(envelope),
     });
-
-    const payload =
-      data.data && typeof data.data === 'object'
-        ? (data.data as Record<string, unknown>)
-        : {};
-    const rec = payload.record as RawTodoEnvelope | undefined;
-    if (!rec) {
-      throw new ProviderApiError('Create todo returned empty record');
-    }
-
-    const parsed = parseRemoteTodoRecord(rec);
-    if (!parsed) {
-      throw new ProviderApiError('Create todo returned record without id');
-    }
-
-    // Server create response may omit contentJson; merge back input fields
-    return {
-      ...parsed,
-      title: parsed.title || input.title,
-      completed: input.completed,
-      dueAt: input.dueAt,
-      recurrence: input.recurrence,
-      createdAt: resolvePreservedCreateTime(
-        rec,
-        undefined,
-        input.createdAt,
-        parsed.createdAt,
-      ),
-      subtasks: input.subtasks,
-      notes: input.notes,
-    };
+    return mergeCreateTodoResult(input, data, 'HyperConnect');
   }
 
   async updateTodo(input: UpdateTodoInput): Promise<RemoteTodoItem> {
-    const envelope = buildFlatTodoRecordEnvelope(input, input.rawEntity);
     const updatePath = `${TODO_PC_PATH}/${encodeURIComponent(input.id)}/update`;
-    const serializedRecord = JSON.stringify(envelope);
-
-    let data = await this.request('POST', updatePath, {
-      eTag: input.tag,
-      record: serializedRecord,
-    });
-
-    let payload =
-      data.data && typeof data.data === 'object'
-        ? (data.data as Record<string, unknown>)
-        : {};
-
-    if (payload.conflictType === 'eTag') {
-      const conflictRec = payload.conflictRecord as RawTodoEnvelope | undefined;
-      const latestETag = conflictRec?.eTag
-        ? String(conflictRec.eTag)
-        : conflictRec?.tag
-          ? String(conflictRec.tag)
-          : '';
-      if (latestETag && latestETag !== input.tag) {
-        this.debugLog(
-          `[HyperConnect] eTag conflict on update id=${input.id}; retrying with latest eTag`,
-        );
-        data = await this.request('POST', updatePath, {
-          eTag: latestETag,
+    return executeUpdateWithETagRetry({
+      providerLabel: 'HyperConnect',
+      input,
+      debugLog: this.debugLog,
+      sendUpdate: (eTag, serializedRecord) =>
+        this.request('POST', updatePath, {
+          eTag,
           record: serializedRecord,
-        });
-        payload =
-          data.data && typeof data.data === 'object'
-            ? (data.data as Record<string, unknown>)
-            : {};
-      }
-    }
-
-    const rec = payload.record as RawTodoEnvelope | undefined;
-    const nextTag = rec?.eTag
-      ? String(rec.eTag)
-      : rec?.tag
-        ? String(rec.tag)
-        : input.tag;
-
-    return {
-      id: input.id,
-      tag: nextTag,
-      title: input.title,
-      completed: input.completed,
-      completedAt: input.completed ? Date.now() : null,
-      dueAt: input.dueAt,
-      firstRemindAt: input.dueAt,
-      recurrence: input.recurrence,
-      createdAt: resolvePreservedCreateTime(
-        rec,
-        input.rawEntity,
-        input.createdAt,
-      ),
-      updatedAt: Date.now(),
-      subtasks: input.subtasks,
-      notes: input.notes,
-      rawEntity: input.rawEntity,
-    };
+        }),
+    });
   }
 
   async deleteTodo(id: string, tag: string): Promise<void> {
     const deletePath = `${TODO_PC_PATH}/${encodeURIComponent(id)}/delete`;
-    const data = await this.request('POST', deletePath, { eTag: tag });
-    const payload =
-      data.data && typeof data.data === 'object'
-        ? (data.data as Record<string, unknown>)
-        : {};
-    if (payload.conflictType === 'eTag') {
-      const conflictRec = payload.conflictRecord as RawTodoEnvelope | undefined;
-      const latestETag = conflictRec?.eTag
-        ? String(conflictRec.eTag)
-        : conflictRec?.tag
-          ? String(conflictRec.tag)
-          : '';
-      if (latestETag && latestETag !== tag) {
-        this.debugLog(
-          `[HyperConnect] eTag conflict on delete id=${id}; retrying with latest eTag`,
-        );
-        await this.request('POST', deletePath, { eTag: latestETag });
-      }
-    }
+    return executeDeleteWithETagRetry({
+      providerLabel: 'HyperConnect',
+      id,
+      tag,
+      debugLog: this.debugLog,
+      sendDelete: (eTag) => this.request('POST', deletePath, { eTag }),
+    });
   }
 
   /**

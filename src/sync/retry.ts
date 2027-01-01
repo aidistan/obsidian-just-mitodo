@@ -8,9 +8,16 @@ export function sleep(ms: number): Promise<void> {
 export function isRetryableError(err: unknown): boolean {
   if (err instanceof AuthExpiredError) return false;
   if (err instanceof ProviderApiError) {
+    if (err.retryable !== undefined) return err.retryable;
     if (err.httpStatus === 429) return true;
     if (err.httpStatus !== undefined && err.httpStatus >= 500) return true;
-    if (err.httpStatus === undefined) return true;
+    return false;
+  }
+  if (
+    err instanceof SyntaxError ||
+    err instanceof RangeError ||
+    err instanceof ReferenceError
+  ) {
     return false;
   }
   return true;

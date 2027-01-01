@@ -1,4 +1,5 @@
 import { aesCbcDecryptBase64 } from './crypto';
+import { ProviderApiError } from './provider';
 
 export function stripXiaomiPrefix(text: string): string {
   const marker = '&&&START&&&';
@@ -13,7 +14,16 @@ export function safeJsonParsePreserveBigInts(
     /("(?:id|tag|eTag|entityId|folderId|nonce)"\s*:\s*)(\d{15,})/g,
     '$1"$2"',
   );
-  return JSON.parse(normalized) as Record<string, unknown>;
+  try {
+    return JSON.parse(normalized) as Record<string, unknown>;
+  } catch {
+    throw new ProviderApiError(
+      'Invalid JSON response from Xiaomi API',
+      undefined,
+      undefined,
+      false,
+    );
+  }
 }
 
 export function deframeXiaomiBody(body: string): string {

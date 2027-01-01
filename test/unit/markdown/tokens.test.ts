@@ -87,4 +87,29 @@ describe('markdown/tokens', () => {
     );
     expect(clean).toBe('提交报销');
   });
+
+  it('rejects overflow calendar dates, strips duplicate tokens globally, and preserves title after leading custom recurrence', () => {
+    expect(parseLocalDateTime('2026-02-31')).toBeNull();
+    expect(parseLocalDateTime('2026-13-01')).toBeNull();
+    expect(parseLocalDateTime('2026-05-01', '25:00')).toBeNull();
+    expect(parseLocalDateTime('2024-02-29')).not.toBeNull();
+
+    // Duplicate due tokens on the same line should all be stripped
+    expect(
+      extractCleanTitle('双日期任务 📅 2026-05-01 📅 2026-05-02 ^mi-10'),
+    ).toBe('双日期任务');
+
+    // Leading/inline custom Tasks recurrence rules should not swallow following title text
+    expect(
+      extractCleanTitle('🔁 every 2 weeks 买牛奶 📅 2026-05-01'),
+    ).toBe('买牛奶');
+    expect(
+      extractCleanTitle(
+        '月度复盘 🔁 every 3rd Friday of the month when done 📅 2026-05-15',
+      ),
+    ).toBe('月度复盘');
+    expect(
+      extractCleanTitle('交房租 🔁 every January 15 📅 2027-01-15'),
+    ).toBe('交房租');
+  });
 });

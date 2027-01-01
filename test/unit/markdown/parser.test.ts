@@ -114,4 +114,37 @@ describe('markdown/parser', () => {
       computeSubtasksHash([{ title: 'A', completed: false }]),
     ).not.toBe(computeSubtasksHash([{ title: 'A', completed: true }]));
   });
+
+  it('skips CommonMark fenced code blocks (backticks, tildes, nested lengths) when scanning sections and tasks', () => {
+    const lines = [
+      '## 小米待办',
+      '- [ ] 真实任务 1',
+      '```bash',
+      '## 不是结束标题',
+      '- [ ] 代码块内的假任务',
+      '```',
+      '- [ ] 真实任务 2',
+      '````markdown',
+      '```',
+      '# 嵌套围栏里的注释',
+      '- [ ] 嵌套围栏里的假任务',
+      '```',
+      '````',
+      '~~~python',
+      '# 波浪号代码块注释',
+      '- [ ] 波浪号代码块里的假任务',
+      '~~~',
+      '- [ ] 真实任务 3',
+      '## 下一个真实标题',
+      '- [ ] 区块外任务',
+    ];
+
+    const doc = parseDocumentTasks(lines.join('\n'), '## 小米待办');
+    expect(doc.hasSectionHeading).toBe(true);
+    expect(doc.tasks.map((t) => t.title)).toEqual([
+      '真实任务 1',
+      '真实任务 2',
+      '真实任务 3',
+    ]);
+  });
 });

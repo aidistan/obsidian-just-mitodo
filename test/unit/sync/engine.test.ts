@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parseLocalDateTime } from '../../../src/markdown/tokens';
-import { ThreeWaySyncEngine } from '../../../src/sync/engine';
+import { AuthExpiredError } from '../../../src/providers/provider';
+import {
+  SYNC_STALE_ABORTED,
+  ThreeWaySyncEngine,
+} from '../../../src/sync/engine';
 import type { PluginSettings, SyncState, TaskFormat } from '../../../src/types';
 import {
   makeRemoteTodo,
@@ -17,6 +21,7 @@ function createHarness(options?: {
   settings?: Partial<PluginSettings>;
   syncState?: Partial<SyncState>;
   initialFormat?: TaskFormat;
+  getGeneration?: () => number;
 }) {
   const file = new InMemoryFileAdapter(
     options?.initialContent ?? '',
@@ -39,6 +44,8 @@ function createHarness(options?: {
     },
     () => {},
     () => Promise.resolve(taskFormat),
+    0,
+    options?.getGeneration ?? (() => 0),
   );
 
   return {
@@ -279,5 +286,115 @@ describe('sync/engine', () => {
     expect(h.provider.remote.get('100')?.title).toBe('复制出的新任务');
     expect(h.file.content).toContain('- [ ] 原始任务 ^mi-1');
     expect(h.file.content).toContain('- [ ] 复制出的新任务 ^mi-100');
+  });
+
+  it('preserves concurrent user edits during sync via TOCTOU relocation and records missed edits as errors', async () => {
+    const h = createHarness({
+      initialContent: [
+        '- [ ] 本地新增待办',
+        '- [ ] 已有任务A ^mi-1',
+        '- [ ] 已有任务B ^mi-2',
+        '',
+      ].join('\n'),
+      settings: { writeCreatedDate: false },
+    });
+    h.provider.remote.set('1', makeRemoteTodo({ id: '1', title: '已有任务A' }));
+    h.provider.remote.set('2', makeRemoteTodo({ id: '2', title: '已有任务B' }));
+    await h.engine.sync();
+
+    // Prepare next sync: remote updates 1 and 2, local adds new task
+    h.file.content = `${h.file.content}- [ ] 同步期间要推的新任务\n`;
+    h.provider.remote.set(
+      '1',
+      makeRemoteTodo({ id: '1', title: '远端更新A', updatedAt: 1_700_000_005_000 }),
+    );
+    h.provider.remote.set(
+      '2',
+      makeRemoteTodo({ id: '2', title: '远端更新B', updatedAt: 1_700_000_005_000 }),
+    );
+
+    const prevSyncTag = h.getState().syncTag;
+    const origCreate = h.provider.createTodo.bind(h.provider);
+    h.provider.createTodo = async (input) => {
+      const created = await origCreate(input);
+      // Simulate user editing the note mid-sync: prepends a line and deletes ^mi-2
+      h.file.content = [
+        '- [ ] 用户在同步期间新写的任务',
+        ...h.file.content
+          .split('\n')
+          .filter((line) => !line.includes('^mi-2')),
+      ].join('\n');
+      return created;
+    };
+
+    const summary = await h.engine.sync();
+    // User's concurrent edit must not be overwritten
+    expect(h.file.content).toContain('- [ ] 用户在同步期间新写的任务');
+    // Relocated remote update for ^mi-1 and new anchor for created task must succeed
+    expect(h.file.content).toContain('- [ ] 远端更新A ^mi-1');
+    expect(h.file.content).toContain('- [ ] 同步期间要推的新任务 ^mi-101');
+    // Missing ^mi-2 must be recorded as an error and syncTag must not advance
+    expect(summary.errors.length).toBe(1);
+    expect(h.getState().syncTag).toBe(prevSyncTag);
+    // Snapshot for ^mi-2 must be rolled back to its previous snapshot
+    expect(h.getState().records['2']?.title).toBe('已有任务B');
+  });
+
+  it('persists completed anchor and nextRecords on mid-sync AuthExpiredError without advancing syncTag', async () => {
+    const h = createHarness({
+      initialContent: ['- [ ] 第一条本地任务', '- [ ] 第二条本地任务', ''].join(
+        '\n',
+      ),
+      settings: { writeCreatedDate: false },
+      syncState: {
+        syncTag: 'tok-prev',
+        syncedCompletedScope: 'incomplete-only',
+        syncedCompletedSinceDate: '',
+        syncedTargetFilePath: 'MiTodo.md',
+        syncedSectionHeading: '',
+      },
+    });
+
+    let callCount = 0;
+    const origCreate = h.provider.createTodo.bind(h.provider);
+    h.provider.createTodo = async (input) => {
+      callCount += 1;
+      if (callCount === 2) {
+        throw new AuthExpiredError('HTTP 401');
+      }
+      return origCreate(input);
+    };
+
+    await expect(h.engine.sync()).rejects.toBeInstanceOf(AuthExpiredError);
+    // First created todo's anchor and snapshot must be persisted to avoid duplicates on relogin
+    expect(h.file.content).toContain('- [ ] 第一条本地任务 ^mi-100');
+    expect(h.file.content).toContain('- [ ] 第二条本地任务');
+    expect(h.file.content).not.toContain('第二条本地任务 ^mi-');
+    expect(h.getState().records['100']?.title).toBe('第一条本地任务');
+    // syncTag must remain unchanged
+    expect(h.getState().syncTag).toBe('tok-prev');
+  });
+
+  it('aborts local write and state persistence when configGeneration changes mid-sync', async () => {
+    let generation = 1;
+    const h = createHarness({
+      initialContent: '- [ ] 初始任务\n',
+      settings: { writeCreatedDate: false },
+      getGeneration: () => generation,
+    });
+    h.provider.remote.set('1', makeRemoteTodo({ id: '1', title: '远端任务' }));
+
+    const origFetch = h.provider.fetchChanges.bind(h.provider);
+    h.provider.fetchChanges = async (syncTag) => {
+      const res = await origFetch(syncTag);
+      generation += 1;
+      return res;
+    };
+
+    await expect(h.engine.sync()).rejects.toThrow(SYNC_STALE_ABORTED);
+    expect(h.file.writeCount).toBe(0);
+    expect(h.file.content).toBe('- [ ] 初始任务\n');
+    expect(h.getState().syncTag).toBeNull();
+    expect(Object.keys(h.getState().records)).toHaveLength(0);
   });
 });

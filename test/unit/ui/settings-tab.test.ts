@@ -19,6 +19,7 @@ import {
 import {
   getTargetFileHeadingSuggestions,
   JustMiTodoSettingTab,
+  validateDefaultTag,
   validateMinInteger,
 } from '../../../src/ui/settings-tab';
 
@@ -292,5 +293,60 @@ describe('JustMiTodoSettingTab', () => {
       'since-date',
       '2026-03-15',
     );
+  });
+
+  it('validates defaultTag as a single tag without internal whitespace', async () => {
+    const plugin = createMockPlugin({ defaultTag: '' });
+    const tab = new JustMiTodoSettingTab(
+      createMockApp(),
+      plugin as unknown as JustMiTodoPlugin,
+    );
+
+    expect(validateDefaultTag('')).toBeUndefined();
+    expect(validateDefaultTag('#inbox')).toBeUndefined();
+    expect(validateDefaultTag('工作/待办')).toBeUndefined();
+    expect(validateDefaultTag('#work #todo')).toBeTruthy();
+
+    await tab.setControlValue('defaultTag', '#work #todo');
+    expect(plugin.settings.defaultTag).toBe('');
+    expect(plugin.savePluginData).not.toHaveBeenCalled();
+
+    await tab.setControlValue('defaultTag', ' #inbox ');
+    expect(plugin.settings.defaultTag).toBe('#inbox');
+    expect(plugin.savePluginData).toHaveBeenCalledTimes(1);
+  });
+
+  it('serializes target and completed scope commits in hide()', async () => {
+    const order: string[] = [];
+    let releaseTarget!: () => void;
+    const plugin = createMockPlugin();
+    plugin.updateSyncTarget = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          order.push('target-start');
+          releaseTarget = () => {
+            order.push('target-end');
+            resolve(true);
+          };
+        }),
+    );
+    plugin.updateCompletedSyncScope = vi.fn(async () => {
+      order.push('scope-start');
+      return true;
+    });
+
+    const tab = new JustMiTodoSettingTab(
+      createMockApp(),
+      plugin as unknown as JustMiTodoPlugin,
+    );
+
+    tab.hide();
+    await Promise.resolve();
+    expect(order).toEqual(['target-start']);
+
+    releaseTarget();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(order).toEqual(['target-start', 'target-end', 'scope-start']);
   });
 });

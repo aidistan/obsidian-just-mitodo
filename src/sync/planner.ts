@@ -354,6 +354,7 @@ export function planThreeWaySync(input: ThreeWayPlanInput): ThreeWaySyncPlan {
             createdAt: resolvePreservedCreatedAt(local, base.createdAt),
             subtasks: local.subtasks,
             notes: local.notes,
+            rawEntity: base.remoteMeta ? { ...base.remoteMeta } : undefined,
           },
         });
         summary.updatedRemote += 1;
@@ -547,6 +548,32 @@ export function planThreeWaySync(input: ThreeWayPlanInput): ThreeWaySyncPlan {
           summary.updatedRemote += 1;
         }
       }
+      continue;
+    }
+
+    // Case 6: Orphan anchor in full sync (exists locally with ^mi-ID, absent remotely and in base)
+    if (local && !remote && !base && isFullSync) {
+      if (!local.title.trim()) continue;
+      actions.push({
+        type: 'create-remote',
+        id,
+        title: local.title,
+        detail: t('dryRunDetailOrphanAnchor')(id),
+      });
+      operations.push({
+        kind: 'create-remote',
+        local,
+        payload: {
+          title: local.title,
+          completed: local.completed,
+          dueAt: local.dueAt,
+          recurrence: local.recurrence,
+          createdAt: resolvePreservedCreatedAt(local),
+          subtasks: local.subtasks,
+          notes: local.notes,
+        },
+      });
+      summary.createdRemote += 1;
     }
   }
 

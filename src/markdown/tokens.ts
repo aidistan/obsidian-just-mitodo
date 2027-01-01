@@ -25,9 +25,29 @@ export const DV_DONE_RE = /[[(]completion::\s*(\d{4}-\d{2}-\d{2})[\])]/i;
 export const DV_RECURRENCE_RE =
   /[[(]repeat::\s*(every\s+(?:day|weekday|week|month|year))\s*[\])]/i;
 
-// Obsidian Tasks private metadata tokens to strip only when extracting clean title for Xiaomi
-export const TASKS_PRIVATE_EMOJI_RE =
-  /(?:⏫|🔼|🔽|⏬|🔺|🛫\s*\d{4}-\d{2}-\d{2}|⏳\s*\d{4}-\d{2}-\d{2}|❌\s*\d{4}-\d{2}-\d{2}|🆔\s*\S+|⛔\s*\S+|🔁\s*[^📅➕✅🛫⏳❌⏰#<\n^]+)/gu;
+const EMOJI_DUE_GLOBAL_RE = new RegExp(EMOJI_DUE_RE.source, 'g');
+const DV_DUE_GLOBAL_RE = new RegExp(DV_DUE_RE.source, 'gi');
+const LEGACY_REMIND_TIME_GLOBAL_RE = new RegExp(
+  LEGACY_REMIND_TIME_RE.source,
+  'g',
+);
+const EMOJI_CREATED_GLOBAL_RE = new RegExp(EMOJI_CREATED_RE.source, 'g');
+const DV_CREATED_GLOBAL_RE = new RegExp(DV_CREATED_RE.source, 'gi');
+const EMOJI_DONE_GLOBAL_RE = new RegExp(EMOJI_DONE_RE.source, 'g');
+const DV_DONE_GLOBAL_RE = new RegExp(DV_DONE_RE.source, 'gi');
+const EMOJI_RECURRENCE_GLOBAL_RE = new RegExp(EMOJI_RECURRENCE_RE.source, 'gi');
+const DV_RECURRENCE_GLOBAL_RE = new RegExp(DV_RECURRENCE_RE.source, 'gi');
+
+// Obsidian Tasks private metadata tokens to strip only when extracting clean title for Xiaomi.
+// Custom 🔁 recurrence matches structured English Tasks phrases (e.g. "every 2 weeks on Monday, Wednesday when done",
+// "every 3rd Friday of the month", "every January 15") so leading/inline 🔁 won't swallow following task title text.
+const TASKS_RECURRENCE_PHRASE_PATTERN =
+  '🔁\\s*every(?:\\s+(?:other|\\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|last))?\\s+(?:days?|weekdays?|weeks?|months?|years?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|mon|tue|wed|thu|fri|sat|sun|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)(?:(?:,\\s*|\\s+)(?:on|of|the|in|and|\\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|last|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|mon|tue|wed|thu|fri|sat|sun|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec|days?|weekdays?|weeks?|months?|years?))*(?:\\s+when\\s+done)?\\b';
+
+export const TASKS_PRIVATE_EMOJI_RE = new RegExp(
+  `(?:⏫|🔼|🔽|⏬|🔺|🛫\\s*\\d{4}-\\d{2}-\\d{2}|⏳\\s*\\d{4}-\\d{2}-\\d{2}|❌\\s*\\d{4}-\\d{2}-\\d{2}|🆔\\s*\\S+|⛔\\s*\\S+|${TASKS_RECURRENCE_PHRASE_PATTERN})`,
+  'giu',
+);
 export const TASKS_PRIVATE_DV_RE =
   /[[(](?:priority|start|scheduled|cancelled|id|dependsOn|repeat)::\s*[^\])\n]+[\])]/gi;
 
@@ -62,21 +82,31 @@ export function parseLocalDateTime(
   dateStr: string,
   timeStr?: string,
 ): number | null {
-  const parts = dateStr.split('-').map((n) => Number.parseInt(n, 10));
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null;
-  const year = parts[0]!;
-  const month = parts[1]!;
-  const day = parts[2]!;
+  const dateMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(dateStr.trim());
+  if (!dateMatch) return null;
+  const year = Number.parseInt(dateMatch[1]!, 10);
+  const month = Number.parseInt(dateMatch[2]!, 10);
+  const day = Number.parseInt(dateMatch[3]!, 10);
   let hour = 0;
   let minute = 0;
-  if (timeStr) {
-    const tParts = timeStr.split(':').map((n) => Number.parseInt(n, 10));
-    if (tParts.length === 2 && !tParts.some((n) => Number.isNaN(n))) {
-      hour = tParts[0]!;
-      minute = tParts[1]!;
-    }
+  if (timeStr !== undefined) {
+    const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(timeStr.trim());
+    if (!timeMatch) return null;
+    hour = Number.parseInt(timeMatch[1]!, 10);
+    minute = Number.parseInt(timeMatch[2]!, 10);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
   }
-  return new Date(year, month - 1, day, hour, minute, 0, 0).getTime();
+  const date = new Date(year, month - 1, day, hour, minute, 0, 0);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day ||
+    date.getHours() !== hour ||
+    date.getMinutes() !== minute
+  ) {
+    return null;
+  }
+  return date.getTime();
 }
 
 export function formatDueToken(
@@ -191,15 +221,15 @@ export function extractCleanTitle(
   previousDefaultTag = '',
 ): string {
   let text = stripMiAnchors(body);
-  text = text.replace(EMOJI_DUE_RE, ' ');
-  text = text.replace(DV_DUE_RE, ' ');
-  text = text.replace(LEGACY_REMIND_TIME_RE, ' ');
-  text = text.replace(EMOJI_CREATED_RE, ' ');
-  text = text.replace(DV_CREATED_RE, ' ');
-  text = text.replace(EMOJI_DONE_RE, ' ');
-  text = text.replace(DV_DONE_RE, ' ');
-  text = text.replace(EMOJI_RECURRENCE_RE, ' ');
-  text = text.replace(DV_RECURRENCE_RE, ' ');
+  text = text.replace(EMOJI_DUE_GLOBAL_RE, ' ');
+  text = text.replace(DV_DUE_GLOBAL_RE, ' ');
+  text = text.replace(LEGACY_REMIND_TIME_GLOBAL_RE, ' ');
+  text = text.replace(EMOJI_CREATED_GLOBAL_RE, ' ');
+  text = text.replace(DV_CREATED_GLOBAL_RE, ' ');
+  text = text.replace(EMOJI_DONE_GLOBAL_RE, ' ');
+  text = text.replace(DV_DONE_GLOBAL_RE, ' ');
+  text = text.replace(EMOJI_RECURRENCE_GLOBAL_RE, ' ');
+  text = text.replace(DV_RECURRENCE_GLOBAL_RE, ' ');
   text = text.replace(TASKS_PRIVATE_EMOJI_RE, ' ');
   text = text.replace(TASKS_PRIVATE_DV_RE, ' ');
   const normalizedTag = normalizeDefaultTag(defaultTag);

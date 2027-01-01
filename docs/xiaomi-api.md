@@ -34,7 +34,7 @@
 
 #### 1.1 域名与重定向
 - **默认域名**：`noteapi.micloud.xiaomi.net`（区域变体：`cn.` / `eu.` / `us.noteapi.micloud.xiaomi.net`）
-- **业务重定向**：请求头须携带 `X-XIAOMI-SUPPORT-REDIRECT: true`；若响应 JSON 含 `redirectHost`（或 `data.redirectHost`），自动切换目标 Host 重试（最多 5 跳）。
+- **业务重定向**：请求头须携带 `X-XIAOMI-SUPPORT-REDIRECT: true`；若响应 JSON 含 `redirectHost`（或 `data.redirectHost`），须先校验其符合多级子域白名单 `/^(?:[a-z0-9-]+\.)+micloud\.xiaomi\.net$/i`（且不含 `/`、`:`、`@`），非法 Host 立即抛出不可重试 `ProviderApiError` 阻断；合法时自动切换目标 Host 重试（最多 5 跳）。
 
 #### 1.2 认证流程（`sid = "micloud"`）
 - **扫码登录**：
@@ -67,6 +67,10 @@
 - **提醒与重复枚举**：`remindType=2` 当且仅当 `remindTime > 0`（否则 `0`）；`remindRepeatType`：`0`=不重复、`1`=每天、`2`=每周、`3`=工作日、`7`=每月、`8`=每年。
 - **删除判定红线**：仅外层 `record.status === "deleted"` 表示云端已删除；**严禁把 `entity.localStatus === 2` 当作已删除**（在小米手机端本地数据库状态机中 `localStatus = 2` 表示「已同步」，误判会导致过滤掉所有手机端正常待办）。
 - **必填默认值**：发送实体须补齐 `listType`、`content`、`plainText`、`isFinish`、`markFinishTime`、`customSortId`(1048576)、`createTime`、`lastModifiedTime`、`inputType`、`expireTime`、`hideType`、`folderId`、`colorLabel`、`source`、`localStatus`、`serverStatus`、`id`。
+- **分页护栏与 `eTag` 二次冲突契约（双通道共享 `src/providers/shared.ts`）**：
+  - `fetchChanges` 分页上限为 50 页；若达到上限后 `hasMore` 仍为 `true`，立即抛出不可重试 `ProviderApiError` 中止同步，防止半截全量结果触发误删判定。
+  - `updateTodo` / `deleteTodo` 首次返回 `conflictType === "eTag"` 时，提取 `conflictRecord.eTag || conflictRecord.tag`（若缺失或与旧值一致直接抛错）；更新重试时合并 `conflictRecord.contentJson` 中的最新远端实体再重建 `record`；若二次响应仍返回 `conflictType === "eTag"`，直接抛出 `ProviderApiError` 交由同步引擎保留旧快照。
+  - 增量更新本地修改时，结合 `SyncRecordSnapshot.remoteMeta` 保留远端 `folderId`、`colorLabel`、`customSortId`，避免被默认值覆盖。
 
 ---
 

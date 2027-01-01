@@ -47,6 +47,53 @@ function getHeadingLevel(line: string): number {
   return m && m[1] ? m[1].length : 0;
 }
 
+interface FenceState {
+  char: '`' | '~';
+  length: number;
+}
+
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})\s*$/;
+
+/**
+ * Updates CommonMark fenced code block state for a line.
+ * Returns true if the line is an opening fence, inside a fence, or a closing fence
+ * (and therefore should be skipped by heading/task scanning).
+ */
+function advanceFenceState(
+  line: string,
+  current: FenceState | null,
+): { next: FenceState | null; isFencedLine: boolean } {
+  if (!current) {
+    const openMatch = line.match(FENCE_OPEN_RE);
+    if (openMatch && openMatch[1]) {
+      const marker = openMatch[1];
+      const info = openMatch[2] ?? '';
+      const char = marker[0] as '`' | '~';
+      // CommonMark: backtick fence info string cannot contain backticks
+      if (char === '`' && info.includes('`')) {
+        return { next: null, isFencedLine: false };
+      }
+      return {
+        next: { char, length: marker.length },
+        isFencedLine: true,
+      };
+    }
+    return { next: null, isFencedLine: false };
+  }
+
+  const closeMatch = line.match(FENCE_CLOSE_RE);
+  if (
+    closeMatch &&
+    closeMatch[1] &&
+    closeMatch[1][0] === current.char &&
+    closeMatch[1].length >= current.length
+  ) {
+    return { next: null, isFencedLine: true };
+  }
+  return { next: current, isFencedLine: true };
+}
+
 export function findSyncSectionBounds(
   lines: string[],
   sectionHeading: string,
@@ -68,11 +115,23 @@ export function findSyncSectionBounds(
   }
 
   const targetLevel = getHeadingLevel(target);
+  let fence: FenceState | null = null;
   for (let i = contentStart; i < lines.length; i++) {
-    if ((lines[i] ?? '').trim() === target) {
+    const line = lines[i] ?? '';
+    const fenceRes = advanceFenceState(line, fence);
+    fence = fenceRes.next;
+    if (fenceRes.isFencedLine) continue;
+
+    if (line.trim() === target) {
       let end = lines.length;
+      let innerFence: FenceState | null = null;
       for (let j = i + 1; j < lines.length; j++) {
-        const lvl = getHeadingLevel(lines[j] ?? '');
+        const innerLine = lines[j] ?? '';
+        const innerFenceRes = advanceFenceState(innerLine, innerFence);
+        innerFence = innerFenceRes.next;
+        if (innerFenceRes.isFencedLine) continue;
+
+        const lvl = getHeadingLevel(innerLine);
         if (lvl > 0 && (targetLevel === 0 || lvl <= targetLevel)) {
           end = j;
           break;
@@ -106,8 +165,16 @@ export function parseDocumentTasks(
   }
 
   let i = bounds.start;
+  let fence: FenceState | null = null;
   while (i < bounds.end) {
     const line = lines[i] ?? '';
+    const fenceRes = advanceFenceState(line, fence);
+    fence = fenceRes.next;
+    if (fenceRes.isFencedLine) {
+      i += 1;
+      continue;
+    }
+
     const match = line.match(TASK_LINE_RE);
     if (!match) {
       i += 1;

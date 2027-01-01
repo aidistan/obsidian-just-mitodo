@@ -209,4 +209,60 @@ describe('providers/hyperconnect', () => {
       ProviderApiError,
     );
   });
+
+  it('allows multi-level micloud.xiaomi.net redirectHost and rejects untrusted hosts', async () => {
+    const redirected: string[] = [];
+    const reqSpy = vi
+      .spyOn(obsidian, 'requestUrl')
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          `@json:${JSON.stringify({
+            code: 0,
+            data: { redirectHost: 'https://g1.cn.noteapi.micloud.xiaomi.net/' },
+          })}`,
+        ),
+      )
+      .mockResolvedValueOnce(
+        makeResponse(
+          200,
+          `@json:${JSON.stringify({
+            code: 0,
+            data: { records: [], hasMore: false },
+          })}`,
+        ),
+      );
+
+    const provider = new HyperConnectProvider(
+      'noteapi.micloud.xiaomi.net',
+      () => makeCreds(),
+      () => {},
+      undefined,
+      (h) => redirected.push(h),
+    );
+    await provider.fetchChanges();
+    expect(redirected).toEqual(['g1.cn.noteapi.micloud.xiaomi.net']);
+
+    for (const badHost of [
+      'evil.example.com',
+      'micloud.xiaomi.net.evil.com',
+      'noteapi.micloud.xiaomi.net:8443',
+      'user@noteapi.micloud.xiaomi.net',
+      'noteapi.micloud.xiaomi.net/path',
+    ]) {
+      reqSpy.mockResolvedValueOnce(
+        makeResponse(
+          200,
+          `@json:${JSON.stringify({
+            code: 0,
+            data: { redirectHost: badHost },
+          })}`,
+        ),
+      );
+      await expect(provider.fetchChanges()).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ProviderApiError && err.retryable === false,
+      );
+    }
+  });
 });

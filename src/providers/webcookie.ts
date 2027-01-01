@@ -25,10 +25,14 @@ import {
   asNumber,
   asString,
   buildFlatTodoRecordEnvelope,
-  parseRemoteTodoRecord,
-  resolvePreservedCreateTime,
-  type RawTodoEnvelope,
 } from './record-codec';
+import {
+  createSingleFlightRefresh,
+  executeDeleteWithETagRetry,
+  executeUpdateWithETagRetry,
+  mergeCreateTodoResult,
+  paginateTodoChanges,
+} from './shared';
 
 const TODO_WEB_PATH = '/todo/v1/user/records';
 
@@ -41,7 +45,8 @@ function buildCookieStringFromMap(cookies: Record<string, string>): string {
 
 export class WebCookieProvider implements TodoProvider {
   readonly id = 'webcookie';
-  private refreshPromise: Promise<WebCookieCredentials | null> | null = null;
+  private readonly singleFlightRefresh =
+    createSingleFlightRefresh<WebCookieCredentials | null>();
 
   constructor(
     private host: string,
@@ -108,11 +113,8 @@ export class WebCookieProvider implements TodoProvider {
     if (!creds.passToken || !creds.userId || !creds.deviceId) {
       return null;
     }
-    if (this.refreshPromise) {
-      return this.refreshPromise;
-    }
 
-    const run = (async (): Promise<WebCookieCredentials | null> => {
+    return this.singleFlightRefresh(async () => {
       try {
         this.debugLog(
           '[WebCookie] Attempting silent token refresh via passToken',
@@ -148,13 +150,8 @@ export class WebCookieProvider implements TodoProvider {
         const msg = err instanceof Error ? err.message : String(err);
         this.debugLog(`[WebCookie] Silent token refresh failed: ${msg}`);
         return null;
-      } finally {
-        this.refreshPromise = null;
       }
-    })();
-
-    this.refreshPromise = run;
-    return run;
+    });
   }
 
   private captureRefreshedCookies(
@@ -229,14 +226,14 @@ export class WebCookieProvider implements TodoProvider {
       throw: false,
     });
 
-    this.captureRefreshedCookies(creds, res.headers);
+    const latestCreds = this.captureRefreshedCookies(creds, res.headers);
     this.debugLog(
       `[WebCookie] ${method} ${pathWithQuery} -> HTTP ${res.status}`,
     );
 
     if (res.status === 401 || res.status === 403 || res.status === 302) {
       if (allowRefresh) {
-        const refreshed = await this.trySilentRefresh(creds);
+        const refreshed = await this.trySilentRefresh(latestCreds);
         if (refreshed) {
           return this.request(method, pathWithQuery, formParams, false);
         }
@@ -253,7 +250,7 @@ export class WebCookieProvider implements TodoProvider {
     const resultOk = asString(data.result).toLowerCase() === 'ok';
     if (code === 401 || code === 403) {
       if (allowRefresh) {
-        const refreshed = await this.trySilentRefresh(creds);
+        const refreshed = await this.trySilentRefresh(latestCreds);
         if (refreshed) {
           return this.request(method, pathWithQuery, formParams, false);
         }
@@ -276,81 +273,23 @@ export class WebCookieProvider implements TodoProvider {
   }
 
   async fetchChanges(syncTag?: string | null): Promise<FetchChangesResult> {
-    const items: RemoteTodoItem[] = [];
-    const deletedIds: string[] = [];
-    let currentToken = syncTag || '';
-    const isFullSync = !currentToken;
-    let nextSyncTag: string | null = syncTag ?? null;
-
-    for (let page = 0; page < 20; page++) {
-      const qs = new URLSearchParams({
-        ts: String(Date.now()),
-        limit: '200',
-      });
-      if (currentToken) {
-        qs.set('syncToken', currentToken);
-      }
-
-      const data = await this.request('GET', `${TODO_WEB_PATH}?${qs.toString()}`);
-      const payload =
-        data.data && typeof data.data === 'object'
-          ? (data.data as Record<string, unknown>)
-          : {};
-      const records = Array.isArray(payload.records)
-        ? (payload.records as RawTodoEnvelope[])
-        : [];
-
-      let skippedCount = 0;
-      for (const raw of records) {
-        const parsed = parseRemoteTodoRecord(raw);
-        if (!parsed) {
-          skippedCount += 1;
-          this.debugLog(
-            `[WebCookie] Skipped record id=${String(raw.id ?? '')} type=${String(raw.type ?? '')} status=${String(raw.status ?? '')}`,
-          );
-          continue;
+    return paginateTodoChanges({
+      providerLabel: 'WebCookie',
+      pageSize: 200,
+      syncTag,
+      debugLog: this.debugLog,
+      logSkipped: true,
+      fetchPage: (token) => {
+        const qs = new URLSearchParams({
+          ts: String(Date.now()),
+          limit: '200',
+        });
+        if (token) {
+          qs.set('syncToken', token);
         }
-        if (parsed.deleted) {
-          deletedIds.push(parsed.id);
-        } else {
-          items.push(parsed);
-        }
-      }
-
-      this.debugLog(
-        `[WebCookie] fetchChanges page=${page} isFullSync=${String(isFullSync)} raw=${records.length} active=${items.length} deleted=${deletedIds.length} skipped=${skippedCount} hasMore=${String(payload.hasMore)}`,
-      );
-
-      const rawNextToken = payload.syncToken;
-      const serializedToken =
-        rawNextToken === undefined || rawNextToken === null
-          ? null
-          : typeof rawNextToken === 'string'
-            ? rawNextToken
-            : JSON.stringify(rawNextToken);
-
-      if (serializedToken) {
-        nextSyncTag = serializedToken;
-      }
-
-      const hasMore =
-        payload.hasMore === true ||
-        (records.length >= 200 &&
-          serializedToken !== null &&
-          serializedToken !== currentToken);
-
-      if (!hasMore || !serializedToken) {
-        break;
-      }
-      currentToken = serializedToken;
-    }
-
-    return {
-      items,
-      deletedIds,
-      nextSyncTag,
-      isFullSync,
-    };
+        return this.request('GET', `${TODO_WEB_PATH}?${qs.toString()}`);
+      },
+    });
   }
 
   async createTodo(input: CreateTodoInput): Promise<RemoteTodoItem> {
@@ -358,125 +297,32 @@ export class WebCookieProvider implements TodoProvider {
     const data = await this.request('POST', TODO_WEB_PATH, {
       record: JSON.stringify(envelope),
     });
-
-    const payload =
-      data.data && typeof data.data === 'object'
-        ? (data.data as Record<string, unknown>)
-        : {};
-    const rec = payload.record as RawTodoEnvelope | undefined;
-    if (!rec) {
-      throw new ProviderApiError('WebCookie create todo returned empty record');
-    }
-
-    const parsed = parseRemoteTodoRecord(rec);
-    if (!parsed) {
-      throw new ProviderApiError(
-        'WebCookie create todo returned record without id',
-      );
-    }
-
-    return {
-      ...parsed,
-      title: parsed.title || input.title,
-      completed: input.completed,
-      dueAt: input.dueAt,
-      recurrence: input.recurrence,
-      createdAt: resolvePreservedCreateTime(
-        rec,
-        undefined,
-        input.createdAt,
-        parsed.createdAt,
-      ),
-      subtasks: input.subtasks,
-      notes: input.notes,
-    };
+    return mergeCreateTodoResult(input, data, 'WebCookie');
   }
 
   async updateTodo(input: UpdateTodoInput): Promise<RemoteTodoItem> {
-    const envelope = buildFlatTodoRecordEnvelope(input, input.rawEntity);
     const updatePath = `${TODO_WEB_PATH}/${encodeURIComponent(input.id)}/update`;
-    const serializedRecord = JSON.stringify(envelope);
-
-    let data = await this.request('POST', updatePath, {
-      previousETag: input.tag,
-      record: serializedRecord,
-    });
-
-    let payload =
-      data.data && typeof data.data === 'object'
-        ? (data.data as Record<string, unknown>)
-        : {};
-
-    if (payload.conflictType === 'eTag') {
-      const conflictRec = payload.conflictRecord as RawTodoEnvelope | undefined;
-      const latestETag = conflictRec?.eTag
-        ? String(conflictRec.eTag)
-        : conflictRec?.tag
-          ? String(conflictRec.tag)
-          : '';
-      if (latestETag && latestETag !== input.tag) {
-        this.debugLog(
-          `[WebCookie] eTag conflict on update id=${input.id}; retrying with latest eTag`,
-        );
-        data = await this.request('POST', updatePath, {
-          previousETag: latestETag,
+    return executeUpdateWithETagRetry({
+      providerLabel: 'WebCookie',
+      input,
+      debugLog: this.debugLog,
+      sendUpdate: (eTag, serializedRecord) =>
+        this.request('POST', updatePath, {
+          previousETag: eTag,
           record: serializedRecord,
-        });
-        payload =
-          data.data && typeof data.data === 'object'
-            ? (data.data as Record<string, unknown>)
-            : {};
-      }
-    }
-
-    const rec = payload.record as RawTodoEnvelope | undefined;
-    const nextTag = rec?.eTag
-      ? String(rec.eTag)
-      : rec?.tag
-        ? String(rec.tag)
-        : input.tag;
-
-    return {
-      id: input.id,
-      tag: nextTag,
-      title: input.title,
-      completed: input.completed,
-      completedAt: input.completed ? Date.now() : null,
-      dueAt: input.dueAt,
-      firstRemindAt: input.dueAt,
-      recurrence: input.recurrence,
-      createdAt: resolvePreservedCreateTime(
-        rec,
-        input.rawEntity,
-        input.createdAt,
-      ),
-      updatedAt: Date.now(),
-      subtasks: input.subtasks,
-      notes: input.notes,
-      rawEntity: input.rawEntity,
-    };
+        }),
+    });
   }
 
   async deleteTodo(id: string, tag: string): Promise<void> {
     const deletePath = `${TODO_WEB_PATH}/${encodeURIComponent(id)}/delete`;
-    const data = await this.request('POST', deletePath, { prevETag: tag });
-    const payload =
-      data.data && typeof data.data === 'object'
-        ? (data.data as Record<string, unknown>)
-        : {};
-    if (payload.conflictType === 'eTag') {
-      const conflictRec = payload.conflictRecord as RawTodoEnvelope | undefined;
-      const latestETag = conflictRec?.eTag
-        ? String(conflictRec.eTag)
-        : conflictRec?.tag
-          ? String(conflictRec.tag)
-          : '';
-      if (latestETag && latestETag !== tag) {
-        this.debugLog(
-          `[WebCookie] eTag conflict on delete id=${id}; retrying with latest eTag`,
-        );
-        await this.request('POST', deletePath, { prevETag: latestETag });
-      }
-    }
+    return executeDeleteWithETagRetry({
+      providerLabel: 'WebCookie',
+      id,
+      tag,
+      debugLog: this.debugLog,
+      sendDelete: (eTag) =>
+        this.request('POST', deletePath, { prevETag: eTag }),
+    });
   }
 }

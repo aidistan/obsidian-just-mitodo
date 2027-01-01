@@ -9,6 +9,7 @@ import type {
   PluginSettings,
   RemoteTodoItem,
   SyncRecordSnapshot,
+  SyncRemoteMeta,
   SyncState,
 } from '../types';
 
@@ -30,21 +31,7 @@ export function normalizeCompletedSinceDate(raw: string): string {
 }
 
 export function parseCompletedSinceDateMs(raw: string): number | null {
-  const trimmed = raw.trim();
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
-  if (!match) return null;
-  const year = Number.parseInt(match[1]!, 10);
-  const month = Number.parseInt(match[2]!, 10);
-  const day = Number.parseInt(match[3]!, 10);
-  const date = new Date(year, month - 1, day, 0, 0, 0, 0);
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
-    return null;
-  }
-  return date.getTime();
+  return parseLocalDateTime(raw.trim());
 }
 
 function resolveCompletedScopeBound(
@@ -126,6 +113,32 @@ export function mergeDueAtPreservingTime(
   ).getTime();
 }
 
+function extractRemoteMeta(
+  rawEntity?: Record<string, unknown>,
+): SyncRemoteMeta | undefined {
+  if (!rawEntity) return undefined;
+  const meta: SyncRemoteMeta = {};
+  if (
+    typeof rawEntity.folderId === 'number' ||
+    typeof rawEntity.folderId === 'string'
+  ) {
+    meta.folderId = rawEntity.folderId;
+  }
+  if (
+    typeof rawEntity.colorLabel === 'number' &&
+    Number.isFinite(rawEntity.colorLabel)
+  ) {
+    meta.colorLabel = rawEntity.colorLabel;
+  }
+  if (
+    typeof rawEntity.customSortId === 'number' &&
+    Number.isFinite(rawEntity.customSortId)
+  ) {
+    meta.customSortId = rawEntity.customSortId;
+  }
+  return Object.keys(meta).length > 0 ? meta : undefined;
+}
+
 export function buildSnapshot(
   remote: RemoteTodoItem,
   localUpdatedAt: number,
@@ -139,6 +152,7 @@ export function buildSnapshot(
     subtasks: remote.subtasks,
     notes: remote.notes,
   });
+  const remoteMeta = extractRemoteMeta(remote.rawEntity);
 
   return {
     id: remote.id,
@@ -152,6 +166,7 @@ export function buildSnapshot(
     contentHash,
     remoteUpdatedAt: remote.updatedAt,
     localUpdatedAt,
+    ...(remoteMeta ? { remoteMeta } : {}),
   };
 }
 

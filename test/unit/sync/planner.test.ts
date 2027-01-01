@@ -195,4 +195,106 @@ describe('sync/planner', () => {
       );
     }
   });
+
+  it('forwards base.remoteMeta into rawEntity during incremental local updates', () => {
+    const remote = makeRemoteTodo({
+      id: '20',
+      tag: 'etag-20',
+      title: '原标题',
+      rawEntity: {
+        folderId: '888',
+        colorLabel: 2,
+        customSortId: 4096,
+      },
+    });
+    const baseSnapshot = makeSnapshot(remote, 1000);
+    expect(baseSnapshot.remoteMeta).toEqual({
+      folderId: '888',
+      colorLabel: 2,
+      customSortId: 4096,
+    });
+
+    const doc = parseDocumentTasks('- [ ] 修改后的标题 ^mi-20');
+    const { localById, localNewTasks } = partitionLocalTasks(doc.tasks);
+    const plan = planThreeWaySync({
+      doc,
+      localById,
+      localNewTasks,
+      remoteItems: [],
+      remoteDeletedIds: [],
+      isFullSync: false,
+      baseRecords: { '20': baseSnapshot },
+      settings: makeSettings(),
+      formatOpts: {
+        taskFormat: 'emoji',
+        writeCreatedDate: false,
+        defaultTag: '',
+        previousDefaultTag: '',
+      },
+      localMtime: 2000,
+    });
+
+    const updateOp = plan.operations.find(
+      (op) => op.kind === 'update-remote' && op.id === '20',
+    );
+    expect(updateOp).toBeDefined();
+    if (updateOp && updateOp.kind === 'update-remote') {
+      expect(updateOp.payload.rawEntity).toEqual({
+        folderId: '888',
+        colorLabel: 2,
+        customSortId: 4096,
+      });
+    }
+  });
+
+  it('recreates orphan anchored tasks on full sync and ignores them on incremental sync', () => {
+    const doc = parseDocumentTasks('- [ ] 孤儿任务 ^mi-999');
+    const { localById, localNewTasks } = partitionLocalTasks(doc.tasks);
+
+    const fullPlan = planThreeWaySync({
+      doc,
+      localById,
+      localNewTasks,
+      remoteItems: [],
+      remoteDeletedIds: [],
+      isFullSync: true,
+      baseRecords: {},
+      settings: makeSettings(),
+      formatOpts: {
+        taskFormat: 'emoji',
+        writeCreatedDate: false,
+        defaultTag: '',
+        previousDefaultTag: '',
+      },
+      localMtime: 2000,
+    });
+
+    expect(fullPlan.summary.createdRemote).toBe(1);
+    expect(fullPlan.actions[0]?.type).toBe('create-remote');
+    expect(fullPlan.actions[0]?.detail).toContain('^mi-999');
+    expect(
+      fullPlan.operations.some((op) => op.kind === 'create-remote'),
+    ).toBe(true);
+
+    const incPlan = planThreeWaySync({
+      doc,
+      localById,
+      localNewTasks,
+      remoteItems: [],
+      remoteDeletedIds: [],
+      isFullSync: false,
+      baseRecords: {},
+      settings: makeSettings(),
+      formatOpts: {
+        taskFormat: 'emoji',
+        writeCreatedDate: false,
+        defaultTag: '',
+        previousDefaultTag: '',
+      },
+      localMtime: 2000,
+    });
+
+    expect(incPlan.summary.createdRemote).toBe(0);
+    expect(incPlan.operations).toHaveLength(0);
+  });
 });
