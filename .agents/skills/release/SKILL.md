@@ -2,11 +2,12 @@
 name: release
 description: >-
   Execute the standard release workflow for obsidian-just-mitodo: bump versions
-  in package.json/manifest.json/versions.json, run pre-release checks (unit
-  tests, lint, build, and E2E), create the bilingual release commit and tag,
-  and push to trigger a GitHub Draft Release, then monitor the GitHub Actions
-  workflow until completion and return the clickable Draft Release link. Use
-  when the user asks to release or cut a new version (e.g., "release 0.3.0").
+  via npm version --no-git-tag-version (running version-bump.mjs to update
+  manifest.json/versions.json), run pre-release checks (unit tests, lint, build,
+  and E2E), create the bilingual release commit and tag, and push to trigger a
+  GitHub Draft Release, then monitor the GitHub Actions workflow until
+  completion and return the clickable Draft Release link. Use when the user asks
+  to release or cut a new version (e.g., "release 0.3.0").
 ---
 
 # 项目发版流程（Release）
@@ -23,11 +24,12 @@ description: >-
 
 ### 2. 更新版本号文件
 
-同步更新以下三个文件（将 `<X.Y.Z>` 替换为目标版本号，`<minAppVersion>` 与 `manifest.json` 保持一致）：
-
-- `package.json`：更新 `"version": "<X.Y.Z>"`
-- `manifest.json`：更新 `"version": "<X.Y.Z>"`
-- `versions.json`：新增 `"<X.Y.Z>": "<minAppVersion>"`（保留历史版本映射）
+1. 强制执行以下命令更新版本号（通过 `mise exec --` 运行，将 `<X.Y.Z>` 替换为目标版本号）：
+   ```bash
+   npm version <X.Y.Z> --no-git-tag-version
+   ```
+   该命令会自动更新 `package.json` 的 `"version"`，并触发 `package.json` 的 `"version"` 生命周期脚本（`node version-bump.mjs && git add manifest.json versions.json`），由 `version-bump.mjs` 统一同步更新 `manifest.json` 的 `"version"` 与 `versions.json`。
+2. **禁止 Agent 手工修改 `package.json` / `manifest.json` 的 `"version"` 字段或直接编辑 `versions.json`**。
 
 ### 3. 运行发版前验证门禁
 
@@ -44,7 +46,7 @@ description: >-
 
 `.github/workflows/release.yml` 会读取 Tag 对应提交的 Commit Body 作为 GitHub Release Notes：
 
-1. 仅暂存版本文件：`git add package.json manifest.json versions.json`
+1. 仅暂存版本文件：`git add package.json manifest.json versions.json`（`manifest.json` 与 `versions.json` 已由 `version` 脚本自动暂存，此步一并确保 `package.json` 纳入暂存区）
 2. 提交信息格式：
    - 标题：`release v<X.Y.Z>`
    - 正文：中英双语，中文在前、英文在后，以 `---` 分隔，结构参考：
