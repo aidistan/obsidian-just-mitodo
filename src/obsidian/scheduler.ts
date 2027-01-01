@@ -14,6 +14,8 @@ const DEFAULT_TIMERS: SchedulerTimers = {
   clearInterval: (id) => window.clearInterval(id),
 };
 
+export type SyncTriggerReason = 'startup' | 'periodic' | 'debounce';
+
 export class SyncScheduler {
   private periodicTimerId: number | null = null;
   private debounceTimerId: number | null = null;
@@ -23,7 +25,7 @@ export class SyncScheduler {
   constructor(
     private readonly getSettings: () => PluginSettings,
     private readonly isAuthenticated: () => boolean,
-    private readonly onTriggerSync: () => void,
+    private readonly onTriggerSync: (reason: SyncTriggerReason) => void,
     private readonly timers: SchedulerTimers = DEFAULT_TIMERS,
   ) {}
 
@@ -50,7 +52,7 @@ export class SyncScheduler {
     this.startupTimerId = this.timers.setTimeout(() => {
       this.startupTimerId = null;
       if (!this.authPaused && this.isAuthenticated()) {
-        this.onTriggerSync();
+        this.onTriggerSync('startup');
       }
     }, delayMs);
   }
@@ -65,7 +67,7 @@ export class SyncScheduler {
     const intervalMs = Math.max(1, settings.autoSyncIntervalMinutes) * 60_000;
     this.periodicTimerId = this.timers.setInterval(() => {
       if (!this.authPaused && this.isAuthenticated()) {
-        this.onTriggerSync();
+        this.onTriggerSync('periodic');
       }
     }, intervalMs);
   }
@@ -80,7 +82,7 @@ export class SyncScheduler {
     this.debounceTimerId = this.timers.setTimeout(() => {
       this.debounceTimerId = null;
       if (!this.authPaused && this.isAuthenticated()) {
-        this.onTriggerSync();
+        this.onTriggerSync('debounce');
       }
     }, delayMs);
   }

@@ -80,6 +80,7 @@ describe('obsidian/scheduler', () => {
 
     advanceBy(1);
     expect(onTrigger).toHaveBeenCalledTimes(1);
+    expect(onTrigger).toHaveBeenLastCalledWith('startup');
     scheduler.dispose();
   });
 
@@ -100,6 +101,7 @@ describe('obsidian/scheduler', () => {
     scheduler.refreshPeriodic();
     advanceBy(5 * 60_000);
     expect(onTrigger).toHaveBeenCalledTimes(1);
+    expect(onTrigger).toHaveBeenLastCalledWith('periodic');
 
     settings.autoSyncEnabled = false;
     scheduler.refreshPeriodic();
@@ -132,6 +134,7 @@ describe('obsidian/scheduler', () => {
 
     advanceBy(2_000);
     expect(onTrigger).toHaveBeenCalledTimes(1);
+    expect(onTrigger).toHaveBeenLastCalledWith('debounce');
 
     scheduler.refreshPeriodic();
     scheduler.scheduleDebounce();

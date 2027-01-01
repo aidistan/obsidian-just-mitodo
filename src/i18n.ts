@@ -14,6 +14,8 @@ const EN_LOCALE = {
     syncAlreadyRunning: 'Just MiTodo: Sync is already in progress.',
     syncNotLoggedIn:
       'Just MiTodo: Not logged in. Please log in from plugin settings.',
+    syncTargetFileNotConfigured:
+      'Just MiTodo: Please configure the MiTodo sync file path in settings first.',
     syncAuthExpired:
       'Just MiTodo: Session expired. Please log in again in plugin settings.',
     syncCancelledConfigChanged:
@@ -127,9 +129,10 @@ const EN_LOCALE = {
     tasksFormatDataview: 'Dataview',
     tasksFormatDetected: (format: string) => `${format} (from Tasks plugin)`,
     tasksFormatFallback: (format: string) => `${format} (default)`,
-    settingTargetFileName: 'Target note path',
+    settingTargetFileName: 'Sync file path',
     settingTargetFileDesc:
-      'Path to the dedicated Markdown file for syncing Xiaomi todos (created automatically if missing).',
+      'Select an existing Markdown file in your vault for syncing Xiaomi todos. Sync is skipped until configured.',
+    settingTargetFilePlaceholder: 'Select a Markdown file...',
     settingSectionHeadingName: 'Sync section heading (optional)',
     settingSectionHeadingDesc:
       'If set (e.g. "## Xiaomi Todo"), only tasks under that heading are synced. Leave blank to sync the entire file.',
@@ -207,6 +210,8 @@ const ZH_LOCALE = {
     syncNoChanges: 'Just MiTodo：两端已是最新状态。',
     syncAlreadyRunning: 'Just MiTodo：同步正在进行中，请稍候。',
     syncNotLoggedIn: 'Just MiTodo：尚未登录，请在插件设置中登录小米账号。',
+    syncTargetFileNotConfigured:
+      'Just MiTodo：请先在插件设置中配置 MiTodo 同步文件路径。',
     syncAuthExpired:
       'Just MiTodo：小米登录态已过期，请在插件设置中重新登录。',
     syncCancelledConfigChanged: 'Just MiTodo：配置已变更，本次同步已取消。',
@@ -317,9 +322,10 @@ const ZH_LOCALE = {
     tasksFormatDataview: 'Dataview',
     tasksFormatDetected: (format: string) => `${format}（来自 Tasks 插件）`,
     tasksFormatFallback: (format: string) => `${format}（默认）`,
-    settingTargetFileName: '专属同步文件路径',
+    settingTargetFileName: '同步文件路径',
     settingTargetFileDesc:
-      '与小米待办双向同步的单一 Markdown 文件路径（不存在时将自动创建）。',
+      '选择保管库中已存在的 Markdown 文件用于双向同步小米待办，未配置时将跳过同步。',
+    settingTargetFilePlaceholder: '选择 Markdown 文件…',
     settingSectionHeadingName: '同步区域标题（可选）',
     settingSectionHeadingDesc:
       '如填写（例如「## 小米待办」），则仅同步该标题区块下的任务；留空则同步整篇文件。',

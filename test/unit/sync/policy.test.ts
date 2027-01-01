@@ -24,7 +24,8 @@ describe('sync/policy', () => {
     expect(normalizeTargetFilePath('folder\\sub\\todo.md')).toBe(
       'folder/sub/todo.md',
     );
-    expect(normalizeTargetFilePath('   ')).toBe('MiTodo.md');
+    expect(normalizeTargetFilePath('   ')).toBe('');
+    expect(normalizeTargetFilePath('')).toBe('');
     expect(normalizeSectionHeading('  ## 小米待办  ')).toBe('## 小米待办');
     expect(normalizeCompletedSinceDate(' 2026-04-01 ')).toBe('2026-04-01');
   });

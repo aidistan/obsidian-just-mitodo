@@ -40,7 +40,7 @@ Just two-way sync for Xiaomi Todo that works with Tasks.
 ## Usage
 
 1. **Sign in**: Open **Settings** -> **Just MiTodo** and click **QR login** to scan with your Xiaomi phone.
-2. **Pick a note**: Keep the default `MiTodo.md` or set your own note path (and optional section heading).
+2. **Pick a note**: Select an existing Markdown note in **Settings** -> **Just MiTodo** -> **Sync file path** (and optional section heading).
 3. **Sync**:
    - Open the Command Palette (`Ctrl/Cmd + P`) and run `Just MiTodo: Sync now` (or `Just MiTodo: Preview and sync changes` to review first).
    - Or simply edit the note and let automatic sync handle the rest.
@@ -98,7 +98,7 @@ Just two-way sync for Xiaomi Todo that works with Tasks.
 ## 使用
 
 1. **扫码登录**：打开 **设置** -> **Just MiTodo**，点击 **扫码登录** 并用小米手机扫码确认。
-2. **指定笔记**：使用默认的 `MiTodo.md`，或在设置中指定自己的笔记路径（可选标题区块）。
+2. **指定笔记**：在 **设置** -> **Just MiTodo** -> **同步文件路径** 中选择一篇已存在的 Markdown 笔记（可选标题区块）。
 3. **开始同步**：
    - 打开命令面板（快捷键 `Ctrl/Cmd + P`），运行 `Just MiTodo: 立即同步更新`（或 `Just MiTodo: 预览后同步更新`）。
    - 也可以像平常一样编辑笔记，其余交给自动同步。

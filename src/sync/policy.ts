@@ -14,12 +14,11 @@ import type {
 } from '../types';
 
 export function normalizeTargetFilePath(raw: string): string {
-  const normalized = raw
+  return raw
     .trim()
     .replace(/\\/g, '/')
     .replace(/^\/+|\/+$/g, '')
     .replace(/\/{2,}/g, '/');
-  return normalized || 'MiTodo.md';
 }
 
 export function normalizeSectionHeading(raw: string): string {

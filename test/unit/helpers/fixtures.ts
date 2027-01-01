@@ -13,6 +13,7 @@ export function makeSettings(
 ): PluginSettings {
   return {
     ...DEFAULT_SETTINGS,
+    targetFilePath: 'MiTodo.md',
     requestIntervalMs: 0,
     ...overrides,
   };

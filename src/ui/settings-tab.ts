@@ -42,7 +42,9 @@ export function getTargetFileHeadingSuggestions(
   targetFilePath: string,
   query: string,
 ): string[] {
-  const resolvedPath = normalizePath(normalizeTargetFilePath(targetFilePath));
+  const normalizedTarget = normalizeTargetFilePath(targetFilePath);
+  if (!normalizedTarget) return [];
+  const resolvedPath = normalizePath(normalizedTarget);
   const file = app.vault.getFileByPath(resolvedPath);
   if (!file) return [];
 
@@ -160,6 +162,7 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
         const rawPath = typeof value === 'string' ? value : '';
         await this.plugin.updateSyncTarget(rawPath, this.draftSectionHeading);
         this.draftSectionHeading = this.plugin.settings.sectionHeading;
+        this.refreshDomState();
         return;
       }
       case 'writeCreatedDate':
@@ -361,14 +364,17 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
             control: {
               type: 'file',
               key: 'targetFilePath',
-              placeholder: 'MiTodo.md',
-              defaultValue: DEFAULT_SETTINGS.targetFilePath,
+              placeholder: t('settingTargetFilePlaceholder'),
               filter: (file) => file.extension === 'md',
             },
           },
           {
             name: t('settingSectionHeadingName'),
             desc: t('settingSectionHeadingDesc'),
+            visible: () =>
+              Boolean(
+                normalizeTargetFilePath(this.plugin.settings.targetFilePath),
+              ),
             render: (setting: Setting) => {
               let suggest: SectionHeadingSuggest | null = null;
               setting.addText((text) => {
@@ -390,12 +396,17 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
                   },
                 );
                 text.inputEl.addEventListener('blur', () => {
+                  this.draftSectionHeading = text.getValue();
                   void this.commitTargetChanges().then(() => {
                     text.setValue(this.plugin.settings.sectionHeading);
                   });
                 });
                 text.inputEl.addEventListener('keydown', (evt) => {
                   if (evt.key === 'Enter') {
+                    this.draftSectionHeading = text.getValue();
+                    void this.commitTargetChanges().then(() => {
+                      text.setValue(this.plugin.settings.sectionHeading);
+                    });
                     text.inputEl.blur();
                   }
                 });

@@ -200,4 +200,157 @@ describe('E2E UI 弹窗与设置页控件联动', () => {
     },
     60_000,
   );
+
+  test(
+    '未配置同步文件路径时跳过同步并提示配置，且设置页原生 file 控件与标题区块联动显隐',
+    async ({ obsidian }) => {
+      await ensureProviderAuthenticated(obsidian, 'hyperconnect', {
+        forceLogin: false,
+      });
+
+      const { dirPath, filePath: existingPath } = makeSandboxPath(
+        'ui-target-path',
+        'existing.md',
+      );
+
+      await withIsolatedPluginSession(
+        obsidian,
+        {
+          provider: 'hyperconnect',
+          targetFilePath: '',
+          sandboxDirToClean: dirPath,
+        },
+        async () => {
+          await obsidian.dev.resetDiagnostics();
+          await writeVaultFile(obsidian, existingPath, '# Todo\n');
+
+          const result = await obsidian.dev.evalJsonAsync<{
+            syncNowNotified: boolean;
+            dryRunNotified: boolean;
+            dryRunModalOpened: boolean;
+            hasNativeFileControl: boolean;
+            sectionVisibleWhenEmpty: boolean;
+            sectionVisibleWhenSelected: boolean;
+            sectionVisibleAfterClear: boolean;
+            settingAfterSelect: string;
+            syncTagAfterSelect: string | null;
+          }>(
+            `(async () => {
+              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
+              p.settings.targetFilePath = '';
+              p.syncState.syncTag = 'e2e-before-target-change';
+              await p.savePluginData();
+
+              const clearNotices = () => {
+                for (const el of Array.from(document.querySelectorAll('.notice'))) {
+                  el.remove();
+                }
+              };
+              const hasMissingTargetNotice = () =>
+                Array.from(document.querySelectorAll('.notice')).some((el) => {
+                  const text = el.textContent ?? '';
+                  return (
+                    text.includes('MiTodo 同步文件路径') ||
+                    text.includes('MiTodo sync file path')
+                  );
+                });
+
+              // 1. 手动同步：未配置路径应跳过并弹提示
+              clearNotices();
+              await p.runSync(true);
+              await new Promise((r) => setTimeout(r, 100));
+              const syncNowNotified = hasMissingTargetNotice();
+
+              // 2. 预览后同步：应直接拦截不打开弹窗并弹提示
+              clearNotices();
+              p.openDryRunModal();
+              await new Promise((r) => setTimeout(r, 100));
+              const dryRunNotified = hasMissingTargetNotice();
+              const dryRunModalOpened = Boolean(
+                document.querySelector('.just-mitodo-dryrun-modal'),
+              );
+
+              // 3. 设置页：原生 file 控件 & sectionHeading 随路径空/非空联动显隐
+              app.setting.open();
+              app.setting.openTabById(${PLUGIN_ID_LITERAL});
+
+              const deadline = Date.now() + 10000;
+              let container = null;
+              let tab = null;
+              while (Date.now() < deadline) {
+                const candidate = app.setting.activeTab?.containerEl ?? null;
+                if (
+                  candidate &&
+                  candidate.querySelector('.combobox-button.mod-file')
+                ) {
+                  container = candidate;
+                  tab = app.setting.activeTab;
+                  break;
+                }
+                await new Promise((r) => setTimeout(r, 50));
+              }
+              if (!container || !tab) {
+                app.setting.close();
+                throw new Error('设置页原生 file 控件渲染超时');
+              }
+
+              const hasNativeFileControl = Boolean(
+                container.querySelector('.combobox-button.mod-file'),
+              );
+              const isSectionHeadingVisible = () => {
+                const items = Array.from(container.querySelectorAll('.setting-item'));
+                const matched = items.find((el) => {
+                  const name = el.querySelector('.setting-item-name')?.textContent ?? '';
+                  return (
+                    name.includes('同步区域标题') ||
+                    name.includes('Sync section heading')
+                  );
+                });
+                if (!matched) return false;
+                return getComputedStyle(matched).display !== 'none';
+              };
+
+              const sectionVisibleWhenEmpty = isSectionHeadingVisible();
+
+              await tab.setControlValue('targetFilePath', ${JSON.stringify(existingPath)});
+              await new Promise((r) => setTimeout(r, 100));
+              const sectionVisibleWhenSelected = isSectionHeadingVisible();
+              const settingAfterSelect = p.settings.targetFilePath;
+              const syncTagAfterSelect = p.syncState.syncTag;
+
+              await tab.setControlValue('targetFilePath', '');
+              await new Promise((r) => setTimeout(r, 100));
+              const sectionVisibleAfterClear = isSectionHeadingVisible();
+
+              app.setting.close();
+              return {
+                syncNowNotified,
+                dryRunNotified,
+                dryRunModalOpened,
+                hasNativeFileControl,
+                sectionVisibleWhenEmpty,
+                sectionVisibleWhenSelected,
+                sectionVisibleAfterClear,
+                settingAfterSelect,
+                syncTagAfterSelect,
+              };
+            })()`,
+            { timeoutMs: 25_000 },
+          );
+
+          expect(result.syncNowNotified).toBe(true);
+          expect(result.dryRunNotified).toBe(true);
+          expect(result.dryRunModalOpened).toBe(false);
+          expect(result.hasNativeFileControl).toBe(true);
+          expect(result.sectionVisibleWhenEmpty).toBe(false);
+          expect(result.sectionVisibleWhenSelected).toBe(true);
+          expect(result.sectionVisibleAfterClear).toBe(false);
+          expect(result.settingAfterSelect).toBe(existingPath);
+          expect(result.syncTagAfterSelect).toBeNull();
+          expect(await obsidian.dev.runtimeErrors()).toEqual([]);
+        },
+      );
+    },
+    60_000,
+  );
 });

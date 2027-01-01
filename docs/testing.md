@@ -52,7 +52,7 @@
 | `obsidian/vault-adapter.test.ts` | 目标文件读取、写入、逐级父目录创建与 `vault.process` 原子更新（`src/obsidian/vault-adapter.ts`） |
 | `obsidian/tasks-format.test.ts` | Obsidian Tasks 插件格式探测（Emoji、Dataview、未知值、未安装与损坏 JSON 降级）（`src/obsidian/tasks-format.ts`） |
 | `obsidian/scheduler.test.ts` | 启动延迟、定时轮询启停、编辑防抖合并与取消、认证失效暂停与 `dispose` 清理（`src/obsidian/scheduler.ts`） |
-| `ui/settings-tab.test.ts` | 设置页声明式控件定义、原生 `file` 控件过滤、标题自动补全、开关联动显隐、`hide()` 串行提交与数值/`defaultTag` 内联校验（`src/ui/settings-tab.ts`） |
+| `ui/settings-tab.test.ts` | 设置页声明式控件定义、原生 `file` 控件过滤、`targetFilePath` 为空时 `sectionHeading` 联动显隐、标题自动补全、开关联动显隐、`hide()` 串行提交与数值/`defaultTag` 内联校验（`src/ui/settings-tab.ts`） |
 | `ui/dry-run-modal.test.ts` | 变更预览弹窗空态、按动作类型分组渲染与顶部计数、执行同步回调与提前关闭忽略（`src/ui/dry-run-modal.ts`） |
 | `ui/qr-login-modal.test.ts` | 二维码登录弹窗初始化、刷新二维码 `flowSeq` 防过期轮询覆盖与关闭中止（`src/ui/qr-login-modal.ts`） |
 | `ui/web-cookie-modal.test.ts` | Web Cookie 粘贴弹窗空值/缺 `serviceToken` 红字拦截与合法凭据提交关闭（`src/ui/web-cookie-modal.ts`） |
@@ -105,7 +105,7 @@
 - `sync-providers.e2e.test.ts`：HyperConnect 与 WebCookie 双通道对称双向 CRUD 闭环，以及跨通道切换（自动清 `syncTag`）与一致性验证。
 - `sync-fields.e2e.test.ts`：字段双向映射（子待办/备注/截止日期/重复周期）、远端更新时私有元数据无损保留、增量推送本地修改时保留云端 `createTime` 与快照 `createdAt`。
 - `sync-config.e2e.test.ts`：`sectionHeading` 区块隔离、`defaultTag`/`writeCreatedDate`/`deleteRemoteCompleted`、切换 `targetFilePath`/`sectionHeading` 与目标缺失防误删、放宽已完成范围自动全量回填与收窄保留。
-- `sync-ui.e2e.test.ts`：Dry-Run 预览弹窗执行同步与设置页控件联动（含通道切换清 `syncTag`）。
+- `sync-ui.e2e.test.ts`：Dry-Run 预览弹窗执行同步、设置页控件联动（含通道切换清 `syncTag`、未配置路径拦截提示与 `sectionHeading` 联动显隐）。
 - `sync-scheduler.e2e.test.ts`：编辑防抖自动同步与自写入 5 秒防回环抑制。
 
 ### 运行 E2E 测试

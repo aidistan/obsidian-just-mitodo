@@ -66,7 +66,7 @@ flowchart TB
 ### 3. 范围控制、防重入与容错
 
 * **已完成任务策略与自动回填**：支持 `incomplete-only`（默认）、`since-date`（指定起始日期 `YYYY-MM-DD`，设置页采用原生日期选择器 `<input type="date">` 并在变更 / 关闭设置页时提交）、`all`（全量历史）；并提供 `deleteRemoteCompleted` 开关防止 Obsidian 归档移除已完成项时误删云端记录。当放宽同步范围或调早起始日期时，设置层会静默清空 `syncTag`（保留 `records` 基线），同步引擎（含 `dryRun`）同时基于 `syncedCompletedScope` / `syncedCompletedSinceDate` 自检放宽与旧快照升级，自动降级为一次全量拉取以回填历史已完成项；收窄范围仅影响后续新拉取，不删除本地已同步记录。
-* **目标变更与缺失防误删保护**：设置页中 `targetFilePath` 采用 Obsidian 1.13 原生声明式 `file` 文件选择控件（过滤 `.md` 文件并兼容手动输入新路径），`sectionHeading` 提供基于当前目标文件 `metadataCache` 的标题自动补全并采用选中 / 失焦（`blur`）/ 回车（`Enter`）/ 关闭设置页（`hide` 串行提交）统一提交；任一目标发生实质变更时自动取消编辑防抖并重置 `syncState`。若用户在 Obsidian 内直接重命名或移动当前专属同步文件，插件通过 `vault.on('rename')` 自动跟随更新 `targetFilePath` 与 `syncedTargetFilePath` 并保留已有基线（不触发 `fileMissing` 重建）。同步引擎（含 `dryRun`）同步前同时自检目标路径/标题是否与基线一致、以及目标文件或指定标题区块是否缺失，一旦触发即自动降级为空基线全量拉取，避免误删云端待办。
+* **目标变更与缺失防误删保护**：`targetFilePath` 默认为空（未配置）；未配置时跳过同步——手动同步、预览（直接拦截不打开弹窗）、登录后触发与启动自动同步弹出 `Notice` 提示先配置「MiTodo 同步文件路径」，后台定时轮询与编辑防抖静默跳过。设置页中 `targetFilePath` 采用 Obsidian 1.13 原生声明式 `file` 文件选择控件（过滤 `.md` 文件，仅允许选择 Vault 中已存在的 Markdown 文件，支持清空）；`sectionHeading` 在 `targetFilePath` 为空时自动隐藏，选定文件后显示并提供基于当前目标文件 `metadataCache` 的标题自动补全，采用选中 / 失焦（`blur`）/ 回车（`Enter`）/ 关闭设置页（`hide` 串行提交）统一提交。任一目标发生实质变更时自动取消编辑防抖并重置 `syncState`。若用户在 Obsidian 内直接重命名或移动当前同步文件，插件通过 `vault.on('rename')` 自动跟随更新 `targetFilePath` 与 `syncedTargetFilePath` 并保留已有基线（不触发 `fileMissing` 重建）。当路径非空时，同步引擎（含 `dryRun`）同步前同时自检目标路径/标题是否与基线一致、以及目标文件或指定标题区块是否缺失，一旦触发即自动降级为空基线全量拉取并按需重建文件，避免误删云端待办。
 * **Dry-run 预览**：`engine.dryRun()` 复用同一套判定逻辑，仅计算并返回变更清单，不写远端、不改文件、不更新快照。
 * **防重入、写回保护与状态代际隔离**：
   * 同步互斥锁阻止并发执行；写回本地文件时通过 `vault.process` 原子写回并记录最终写入内容的哈希与 5 秒抑制窗口，`vault.on('modify')` 检测到自写入即跳过。
@@ -117,8 +117,8 @@ flowchart TB
 | | 登录操作 | — | 展示脱敏 UID 与存储位置；提供全平台扫码登录（跟随当前通道）/ 粘贴 Cookie（Web 通道兜底）/ 退出登录 |
 | | `cloudHost` | `noteapi.micloud.xiaomi.net` | HyperConnect 通道区域域名切换（支持默认 / `cn` / `eu` / `us`） |
 | | `webCloudHost` | `i.mi.com` | Web Cookie 通道区域域名切换（支持 `i.mi.com` / `us.i.mi.com`） |
-| **文件与格式** | `targetFilePath` | `MiTodo.md` | 专属同步文件路径（原生 `file` 控件，仅联想 `.md` 文件，兼容手输不存在的新路径自动创建） |
-| | `sectionHeading` | 留空 | 可选标题区块（如 `## 小米待办`），自动补全当前目标文件内的 Markdown 标题，留空则整篇同步 |
+| **文件与格式** | `targetFilePath` | 留空 | 同步文件路径（原生 `file` 控件，仅允许选择 Vault 中已存在的 `.md` 文件；未配置时跳过同步并提示配置） |
+| | `sectionHeading` | 留空 | 可选标题区块（如 `## 小米待办`），自动补全当前目标文件内的 Markdown 标题，留空则整篇同步（`targetFilePath` 为空时隐藏） |
 | | 任务格式（只读） | — | 分组内独立只读设置行，展示当前遵循 Obsidian Tasks 插件探测到的生效格式（Emoji / Dataview） |
 | | `writeCreatedDate` | `true` | 拉取时是否写入创建日期（`➕ YYYY-MM-DD` 或 `[created:: YYYY-MM-DD]`） |
 | | `defaultTag` | 留空 | 新拉取任务自动附加单个标签（如 `#inbox`，禁止包含空白字符） |

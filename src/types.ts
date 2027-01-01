@@ -116,7 +116,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   provider: 'hyperconnect',
   cloudHost: 'noteapi.micloud.xiaomi.net',
   webCloudHost: 'i.mi.com',
-  targetFilePath: 'MiTodo.md',
+  targetFilePath: '',
   sectionHeading: '',
   writeCreatedDate: true,
   defaultTag: '',

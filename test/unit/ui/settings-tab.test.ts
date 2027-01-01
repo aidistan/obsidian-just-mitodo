@@ -37,7 +37,7 @@ function createMockPlugin(overrides: Partial<PluginSettings> = {}) {
       settings.provider = provider;
     }),
     updateSyncTarget: vi.fn(async (filePath: string, heading: string) => {
-      settings.targetFilePath = filePath.trim() || 'MiTodo.md';
+      settings.targetFilePath = filePath.trim();
       settings.sectionHeading = heading.trim();
       return true;
     }),
@@ -67,11 +67,15 @@ function createMockFile(path: string, extension = 'md'): TFile {
 function createMockApp(
   headingsByPath: Record<string, Array<{ level: number; heading: string }>> = {},
 ) {
+  const markdownFiles = Object.keys(headingsByPath).map((path) =>
+    createMockFile(path, 'md'),
+  );
   return {
     vault: {
       getFileByPath: vi.fn((path: string) =>
         path in headingsByPath ? createMockFile(path, 'md') : null,
       ),
+      getMarkdownFiles: vi.fn(() => markdownFiles),
     },
     metadataCache: {
       getFileCache: vi.fn((file: TFile) =>
@@ -114,29 +118,42 @@ function findRenderItemByName(
 }
 
 describe('JustMiTodoSettingTab', () => {
-  it('uses native Obsidian file control for targetFilePath filtered to markdown files', async () => {
-    const plugin = createMockPlugin({ targetFilePath: 'MiTodo.md' });
+  it('uses native Obsidian file control for targetFilePath and links sectionHeading visibility', async () => {
+    const plugin = createMockPlugin();
     const tab = new JustMiTodoSettingTab(
       createMockApp(),
       plugin as unknown as JustMiTodoPlugin,
     );
+    const refreshSpy = vi.spyOn(tab, 'refreshDomState');
 
+    expect(DEFAULT_SETTINGS.targetFilePath).toBe('');
     const def = findControlItem(tab, 'targetFilePath');
     expect(def.control.type).toBe('file');
     const fileControl = def.control as SettingFileControl;
-    expect(fileControl.placeholder).toBe('MiTodo.md');
-    expect(fileControl.defaultValue).toBe('MiTodo.md');
     expect(fileControl.filter?.(createMockFile('MiTodo.md', 'md'))).toBe(true);
     expect(fileControl.filter?.(createMockFile('image.png', 'png'))).toBe(
       false,
     );
 
-    await tab.setControlValue('targetFilePath', 'Tasks/NewTodo.md');
+    const sectionItem = findRenderItemByName(
+      tab,
+      'Sync section heading (optional)',
+    );
+    expect((sectionItem.visible as () => boolean)()).toBe(false);
+
+    await tab.setControlValue('targetFilePath', 'Tasks/ExistingTodo.md');
     expect(plugin.updateSyncTarget).toHaveBeenCalledWith(
-      'Tasks/NewTodo.md',
+      'Tasks/ExistingTodo.md',
       '',
     );
-    expect(plugin.settings.targetFilePath).toBe('Tasks/NewTodo.md');
+    expect(plugin.settings.targetFilePath).toBe('Tasks/ExistingTodo.md');
+    expect((sectionItem.visible as () => boolean)()).toBe(true);
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+
+    await tab.setControlValue('targetFilePath', '');
+    expect(plugin.settings.targetFilePath).toBe('');
+    expect((sectionItem.visible as () => boolean)()).toBe(false);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
   });
 
   it('suggests deduplicated Markdown headings from the current target file', () => {
@@ -148,6 +165,8 @@ describe('JustMiTodoSettingTab', () => {
         { level: 3, heading: 'Archive' },
       ],
     });
+
+    expect(getTargetFileHeadingSuggestions(app, '', '')).toEqual([]);
 
     expect(
       getTargetFileHeadingSuggestions(app, 'Tasks/MiTodo.md', ''),

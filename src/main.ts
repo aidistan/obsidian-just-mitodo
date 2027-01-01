@@ -85,8 +85,10 @@ export default class JustMiTodoPlugin extends Plugin {
     this.scheduler = new SyncScheduler(
       () => this.settings,
       () => this.getActiveProvider().isAuthenticated(),
-      () => {
-        void this.runSync(false);
+      (reason) => {
+        void this.runSync(false, {
+          notifyMissingTarget: reason === 'startup',
+        });
       },
     );
 
@@ -132,9 +134,11 @@ export default class JustMiTodoPlugin extends Plugin {
         if (!this.settings.debounceSyncEnabled || this.scheduler.isAuthPaused())
           return;
         if (!(file instanceof TFile)) return;
-        const targetPath = normalizePath(
-          normalizeTargetFilePath(this.settings.targetFilePath),
+        const normalizedTarget = normalizeTargetFilePath(
+          this.settings.targetFilePath,
         );
+        if (!normalizedTarget) return;
+        const targetPath = normalizePath(normalizedTarget);
         if (file.path !== targetPath) return;
 
         void this.handleTargetFileModified(file);
@@ -145,9 +149,11 @@ export default class JustMiTodoPlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on('rename', (file, oldPath) => {
         if (!(file instanceof TFile)) return;
-        const currentTarget = normalizePath(
-          normalizeTargetFilePath(this.settings.targetFilePath),
+        const normalizedTarget = normalizeTargetFilePath(
+          this.settings.targetFilePath,
         );
+        if (!normalizedTarget) return;
+        const currentTarget = normalizePath(normalizedTarget);
         if (normalizePath(oldPath) !== currentTarget) return;
 
         const nextPath = normalizePath(file.path);
@@ -340,6 +346,10 @@ export default class JustMiTodoPlugin extends Plugin {
       new Notice(t('syncNotLoggedIn'));
       return;
     }
+    if (!normalizeTargetFilePath(this.settings.targetFilePath)) {
+      new Notice(t('syncTargetFileNotConfigured'));
+      return;
+    }
     new DryRunModal(
       this.app,
       () => this.syncEngine.dryRun(),
@@ -369,9 +379,19 @@ export default class JustMiTodoPlugin extends Plugin {
     new Notice(t('stateResetSuccess'));
   }
 
-  async runSync(manual: boolean): Promise<void> {
+  async runSync(
+    manual: boolean,
+    options?: { notifyMissingTarget?: boolean },
+  ): Promise<void> {
     if (!this.getActiveProvider().isAuthenticated()) {
       if (manual) new Notice(t('syncNotLoggedIn'));
+      return;
+    }
+
+    if (!normalizeTargetFilePath(this.settings.targetFilePath)) {
+      if (manual || options?.notifyMissingTarget) {
+        new Notice(t('syncTargetFileNotConfigured'));
+      }
       return;
     }
 

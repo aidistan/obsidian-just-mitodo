@@ -12,9 +12,13 @@ export class ObsidianVaultFileAdapter implements TargetFileAdapter {
   ) {}
 
   private resolvePath(overridePath?: string): string {
-    return normalizePath(
-      normalizeTargetFilePath(overridePath ?? this.getTargetFilePath()),
+    const normalized = normalizeTargetFilePath(
+      overridePath ?? this.getTargetFilePath(),
     );
+    if (!normalized) {
+      throw new Error('Sync file path is not configured.');
+    }
+    return normalizePath(normalized);
   }
 
   private async ensureParentFolders(filePath: string): Promise<void> {
