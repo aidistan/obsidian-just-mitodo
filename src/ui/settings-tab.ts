@@ -1,5 +1,7 @@
 import {
+  AbstractInputSuggest,
   App,
+  normalizePath,
   PluginSettingTab,
   type Setting,
   type SettingDefinitionItem,
@@ -8,10 +10,81 @@ import { t } from '../i18n';
 import type JustMiTodoPlugin from '../main';
 import { maskUserId } from '../obsidian/credentials';
 import { detectTasksPluginFormat } from '../obsidian/tasks-format';
-import type { CompletedSyncScope, PluginSettings, ProviderType } from '../types';
+import { normalizeTargetFilePath } from '../sync/policy';
+import {
+  DEFAULT_SETTINGS,
+  type CompletedSyncScope,
+  type PluginSettings,
+  type ProviderType,
+} from '../types';
+
+export function validateMinInteger(
+  value: number,
+  min: number,
+): string | undefined {
+  if (!Number.isFinite(value) || !Number.isInteger(value) || value < min) {
+    return t('validationMinInteger')(min);
+  }
+  return undefined;
+}
+
+export function getTargetFileHeadingSuggestions(
+  app: App,
+  targetFilePath: string,
+  query: string,
+): string[] {
+  const resolvedPath = normalizePath(normalizeTargetFilePath(targetFilePath));
+  const file = app.vault.getFileByPath(resolvedPath);
+  if (!file) return [];
+
+  const headings = app.metadataCache.getFileCache(file)?.headings ?? [];
+  const seen = new Set<string>();
+  const normalizedQuery = query.trim().toLowerCase();
+  const suggestions: string[] = [];
+
+  for (const h of headings) {
+    const level = Math.max(1, Math.min(6, h.level));
+    const formatted = `${'#'.repeat(level)} ${h.heading.trim()}`;
+    if (seen.has(formatted)) continue;
+    seen.add(formatted);
+    if (!normalizedQuery || formatted.toLowerCase().includes(normalizedQuery)) {
+      suggestions.push(formatted);
+    }
+  }
+
+  return suggestions;
+}
+
+class SectionHeadingSuggest extends AbstractInputSuggest<string> {
+  constructor(
+    app: App,
+    inputEl: HTMLInputElement,
+    private readonly getTargetFilePath: () => string,
+    private readonly onChoose: (heading: string) => void,
+  ) {
+    super(app, inputEl);
+  }
+
+  protected override getSuggestions(query: string): string[] {
+    return getTargetFileHeadingSuggestions(
+      this.app,
+      this.getTargetFilePath(),
+      query,
+    );
+  }
+
+  override renderSuggestion(value: string, el: HTMLElement): void {
+    el.setText(value);
+  }
+
+  override selectSuggestion(value: string): void {
+    this.setValue(value);
+    this.onChoose(value);
+    this.close();
+  }
+}
 
 export class JustMiTodoSettingTab extends PluginSettingTab {
-  private draftTargetFilePath = '';
   private draftSectionHeading = '';
   private draftCompletedSinceDate = '';
 
@@ -24,10 +97,9 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
 
   private async commitTargetChanges(): Promise<void> {
     await this.plugin.updateSyncTarget(
-      this.draftTargetFilePath,
+      this.plugin.settings.targetFilePath,
       this.draftSectionHeading,
     );
-    this.draftTargetFilePath = this.plugin.settings.targetFilePath;
     this.draftSectionHeading = this.plugin.settings.sectionHeading;
   }
 
@@ -73,6 +145,12 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
         await this.plugin.savePluginData();
         return;
       }
+      case 'targetFilePath': {
+        const rawPath = typeof value === 'string' ? value : '';
+        await this.plugin.updateSyncTarget(rawPath, this.draftSectionHeading);
+        this.draftSectionHeading = this.plugin.settings.sectionHeading;
+        return;
+      }
       case 'writeCreatedDate':
         this.plugin.settings.writeCreatedDate = Boolean(value);
         await this.plugin.savePluginData();
@@ -93,11 +171,12 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
       case 'syncOnStartup':
         this.plugin.settings.syncOnStartup = Boolean(value);
         await this.plugin.savePluginData();
+        this.refreshDomState();
         return;
       case 'startupDelaySeconds': {
         const parsed = Number(value);
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          this.plugin.settings.startupDelaySeconds = Math.trunc(parsed);
+        if (Number.isInteger(parsed) && parsed >= 0) {
+          this.plugin.settings.startupDelaySeconds = parsed;
           await this.plugin.savePluginData();
         }
         return;
@@ -106,11 +185,12 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
         this.plugin.settings.autoSyncEnabled = Boolean(value);
         await this.plugin.savePluginData();
         this.plugin.refreshPeriodicTimer();
+        this.refreshDomState();
         return;
       case 'autoSyncIntervalMinutes': {
         const parsed = Number(value);
-        if (Number.isFinite(parsed) && parsed >= 1) {
-          this.plugin.settings.autoSyncIntervalMinutes = Math.trunc(parsed);
+        if (Number.isInteger(parsed) && parsed >= 1) {
+          this.plugin.settings.autoSyncIntervalMinutes = parsed;
           await this.plugin.savePluginData();
           this.plugin.refreshPeriodicTimer();
         }
@@ -119,19 +199,20 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
       case 'debounceSyncEnabled':
         this.plugin.settings.debounceSyncEnabled = Boolean(value);
         await this.plugin.savePluginData();
+        this.refreshDomState();
         return;
       case 'debounceDelaySeconds': {
         const parsed = Number(value);
-        if (Number.isFinite(parsed) && parsed >= 1) {
-          this.plugin.settings.debounceDelaySeconds = Math.trunc(parsed);
+        if (Number.isInteger(parsed) && parsed >= 1) {
+          this.plugin.settings.debounceDelaySeconds = parsed;
           await this.plugin.savePluginData();
         }
         return;
       }
       case 'requestIntervalMs': {
         const parsed = Number(value);
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          this.plugin.settings.requestIntervalMs = Math.trunc(parsed);
+        if (Number.isInteger(parsed) && parsed >= 0) {
+          this.plugin.settings.requestIntervalMs = parsed;
           await this.plugin.savePluginData();
         }
         return;
@@ -146,7 +227,6 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
-    this.draftTargetFilePath = this.plugin.settings.targetFilePath;
     this.draftSectionHeading = this.plugin.settings.sectionHeading;
     this.draftCompletedSinceDate = this.plugin.settings.completedSinceDate;
 
@@ -263,31 +343,19 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
           {
             name: t('settingTargetFileName'),
             desc: t('settingTargetFileDesc'),
-            render: (setting: Setting) => {
-              setting.addText((text) => {
-                text
-                  .setPlaceholder('MiTodo.md')
-                  .setValue(this.draftTargetFilePath)
-                  .onChange((value) => {
-                    this.draftTargetFilePath = value;
-                  });
-                text.inputEl.addEventListener('blur', () => {
-                  void this.commitTargetChanges().then(() => {
-                    text.setValue(this.plugin.settings.targetFilePath);
-                  });
-                });
-                text.inputEl.addEventListener('keydown', (evt) => {
-                  if (evt.key === 'Enter') {
-                    text.inputEl.blur();
-                  }
-                });
-              });
+            control: {
+              type: 'file',
+              key: 'targetFilePath',
+              placeholder: 'MiTodo.md',
+              defaultValue: DEFAULT_SETTINGS.targetFilePath,
+              filter: (file) => file.extension === 'md',
             },
           },
           {
             name: t('settingSectionHeadingName'),
             desc: t('settingSectionHeadingDesc'),
             render: (setting: Setting) => {
+              let suggest: SectionHeadingSuggest | null = null;
               setting.addText((text) => {
                 text
                   .setPlaceholder(t('settingSectionHeadingPlaceholder'))
@@ -295,6 +363,17 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
                   .onChange((value) => {
                     this.draftSectionHeading = value;
                   });
+                suggest = new SectionHeadingSuggest(
+                  this.app,
+                  text.inputEl,
+                  () => this.plugin.settings.targetFilePath,
+                  (heading) => {
+                    this.draftSectionHeading = heading;
+                    void this.commitTargetChanges().then(() => {
+                      text.setValue(this.plugin.settings.sectionHeading);
+                    });
+                  },
+                );
                 text.inputEl.addEventListener('blur', () => {
                   void this.commitTargetChanges().then(() => {
                     text.setValue(this.plugin.settings.sectionHeading);
@@ -306,6 +385,9 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
                   }
                 });
               });
+              return () => {
+                suggest?.close();
+              };
             },
           },
           {
@@ -376,21 +458,16 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
               this.plugin.settings.completedSyncScope === 'since-date',
             render: (setting: Setting) => {
               setting.addText((text) => {
+                text.inputEl.type = 'date';
                 text
-                  .setPlaceholder('2026-01-01')
                   .setValue(this.draftCompletedSinceDate)
                   .onChange((value) => {
                     this.draftCompletedSinceDate = value;
                   });
-                text.inputEl.addEventListener('blur', () => {
+                text.inputEl.addEventListener('change', () => {
                   void this.commitCompletedScopeChanges().then(() => {
                     text.setValue(this.plugin.settings.completedSinceDate);
                   });
-                });
-                text.inputEl.addEventListener('keydown', (evt) => {
-                  if (evt.key === 'Enter') {
-                    text.inputEl.blur();
-                  }
                 });
               });
             },
@@ -422,10 +499,14 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
           {
             name: t('settingStartupDelayName'),
             desc: t('settingStartupDelayDesc'),
+            visible: () => this.plugin.settings.syncOnStartup,
             control: {
               type: 'number',
               key: 'startupDelaySeconds',
+              defaultValue: DEFAULT_SETTINGS.startupDelaySeconds,
               min: 0,
+              step: 1,
+              validate: (value) => validateMinInteger(value, 0),
             },
           },
           {
@@ -439,10 +520,14 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
           {
             name: t('settingAutoSyncIntervalName'),
             desc: t('settingAutoSyncIntervalDesc'),
+            visible: () => this.plugin.settings.autoSyncEnabled,
             control: {
               type: 'number',
               key: 'autoSyncIntervalMinutes',
+              defaultValue: DEFAULT_SETTINGS.autoSyncIntervalMinutes,
               min: 1,
+              step: 1,
+              validate: (value) => validateMinInteger(value, 1),
             },
           },
           {
@@ -456,10 +541,14 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
           {
             name: t('settingDebounceDelayName'),
             desc: t('settingDebounceDelayDesc'),
+            visible: () => this.plugin.settings.debounceSyncEnabled,
             control: {
               type: 'number',
               key: 'debounceDelaySeconds',
+              defaultValue: DEFAULT_SETTINGS.debounceDelaySeconds,
               min: 1,
+              step: 1,
+              validate: (value) => validateMinInteger(value, 1),
             },
           },
         ],
@@ -476,7 +565,10 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
             control: {
               type: 'number',
               key: 'requestIntervalMs',
+              defaultValue: DEFAULT_SETTINGS.requestIntervalMs,
               min: 0,
+              step: 1,
+              validate: (value) => validateMinInteger(value, 0),
             },
           },
           {

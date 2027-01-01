@@ -171,6 +171,7 @@ export const LOCALES = {
     settingDebugLogName: 'Debug logging',
     settingDebugLogDesc:
       'Print redacted sync decisions and API summaries to the developer console.',
+    validationMinInteger: (min: number) => `Must be an integer >= ${min}.`,
   },
   zh: {
     // Commands
@@ -332,6 +333,7 @@ export const LOCALES = {
     settingRequestIntervalDesc: '批量写操作之间的等待间隔，防止触发云端限流。',
     settingDebugLogName: '调试日志',
     settingDebugLogDesc: '开启后在开发者控制台输出脱敏后的同步决策与接口摘要。',
+    validationMinInteger: (min: number) => `请输入大于或等于 ${min} 的整数。`,
   },
 } as const;
 

@@ -50,6 +50,7 @@
 | `obsidian/credentials.test.ts` | Keychain 凭据读写、双通道隔离、Cookie 解析/合并与 UID 脱敏（`src/obsidian/credentials.ts`） |
 | `obsidian/tasks-format.test.ts` | Obsidian Tasks 插件格式探测（Emoji、Dataview、未知值、未安装与损坏 JSON 降级）（`src/obsidian/tasks-format.ts`） |
 | `obsidian/scheduler.test.ts` | 启动延迟、定时轮询启停、编辑防抖合并与取消、认证失效暂停与 `dispose` 清理（`src/obsidian/scheduler.ts`） |
+| `ui/settings-tab.test.ts` | 设置页声明式控件定义、原生 `file` 控件过滤、标题自动补全、开关联动显隐与数值内联校验（`src/ui/settings-tab.ts`） |
 | `i18n.test.ts` | 中英文词典键名完全对齐与 `zh*`/非中文语言回退逻辑（`src/i18n.ts`） |
 | `e2e-safety.test.ts` | E2E 运行时写保护守卫、白名单拦截与运行前后快照审计逻辑（`test/e2e/helpers/safety.ts`） |
 

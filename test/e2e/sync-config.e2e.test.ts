@@ -171,11 +171,11 @@ describe('E2E 文件路径、区块与同步范围配置验证', () => {
           expect(miId).toBeTruthy();
 
           const uiCheck = await obsidian.dev.evalJsonAsync<{
-            duringTypingPath: string;
+            duringTypingHeading: string;
             duringTypingRecordCount: number;
-            afterBlurPath: string;
-            afterBlurRecordCount: number;
-            afterBlurSyncTag: string | null;
+            afterSwitchPath: string;
+            afterSwitchRecordCount: number;
+            afterSwitchSyncTag: string | null;
           }>(
             `(async () => {
               const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
@@ -185,43 +185,48 @@ describe('E2E 文件路径、区块与同步范围配置验证', () => {
               await new Promise((r) => setTimeout(r, 150));
 
               const tab = app.setting.activeTab;
-              const pathInput = tab?.containerEl?.querySelector('input[placeholder="MiTodo.md"]');
-              if (!(pathInput instanceof HTMLInputElement)) {
-                throw new Error('targetFilePath input not found in settings tab');
+              if (!tab || typeof tab.setControlValue !== 'function') {
+                throw new Error('settings tab setControlValue not available');
               }
 
-              pathInput.value = nextPath.slice(0, -3);
-              pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+              const headingInput = tab.containerEl?.querySelector('input[placeholder*="##"]');
+              if (!(headingInput instanceof HTMLInputElement)) {
+                throw new Error('sectionHeading input not found in settings tab');
+              }
+
+              headingInput.value = '## 临时输入未失焦';
+              headingInput.dispatchEvent(new Event('input', { bubbles: true }));
               await new Promise((r) => setTimeout(r, 50));
-              const duringTypingPath = p.settings.targetFilePath;
+              const duringTypingHeading = p.settings.sectionHeading;
               const duringTypingRecordCount = Object.keys(p.syncState.records).length;
 
-              pathInput.value = nextPath;
-              pathInput.dispatchEvent(new Event('input', { bubbles: true }));
-              pathInput.dispatchEvent(new Event('blur'));
+              headingInput.value = '';
+              headingInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+              await tab.setControlValue('targetFilePath', nextPath);
               await new Promise((r) => setTimeout(r, 150));
 
-              const afterBlurPath = p.settings.targetFilePath;
-              const afterBlurRecordCount = Object.keys(p.syncState.records).length;
-              const afterBlurSyncTag = p.syncState.syncTag;
+              const afterSwitchPath = p.settings.targetFilePath;
+              const afterSwitchRecordCount = Object.keys(p.syncState.records).length;
+              const afterSwitchSyncTag = p.syncState.syncTag;
               app.setting.close();
 
               return {
-                duringTypingPath,
+                duringTypingHeading,
                 duringTypingRecordCount,
-                afterBlurPath,
-                afterBlurRecordCount,
-                afterBlurSyncTag,
+                afterSwitchPath,
+                afterSwitchRecordCount,
+                afterSwitchSyncTag,
               };
             })()`,
             { timeoutMs: 20_000 },
           );
 
-          expect(uiCheck.duringTypingPath).toBe(targetPathA);
+          expect(uiCheck.duringTypingHeading).toBe('');
           expect(uiCheck.duringTypingRecordCount).toBeGreaterThan(0);
-          expect(uiCheck.afterBlurPath).toBe(targetPathB);
-          expect(uiCheck.afterBlurRecordCount).toBe(0);
-          expect(uiCheck.afterBlurSyncTag).toBeNull();
+          expect(uiCheck.afterSwitchPath).toBe(targetPathB);
+          expect(uiCheck.afterSwitchRecordCount).toBe(0);
+          expect(uiCheck.afterSwitchSyncTag).toBeNull();
 
           const dryPlanSummary = await obsidian.dev.evalJsonAsync<{
             deletedRemote: number;
@@ -361,11 +366,11 @@ describe('E2E 文件路径、区块与同步范围配置验证', () => {
           const uiCheck = await obsidian.dev.evalJsonAsync<{
             duringTypingDate: string;
             duringTypingSyncTag: string | null;
-            afterFutureBlurDate: string;
-            afterFutureBlurSyncTag: string | null;
-            afterEarlierBlurDate: string;
-            afterEarlierBlurSyncTag: string | null;
-            afterEarlierBlurRecordCount: number;
+            afterFutureChangeDate: string;
+            afterFutureChangeSyncTag: string | null;
+            afterEarlierChangeDate: string;
+            afterEarlierChangeSyncTag: string | null;
+            afterEarlierChangeRecordCount: number;
           }>(
             `(async () => {
               const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
@@ -386,43 +391,41 @@ describe('E2E 文件路径、区块与同步范围配置验证', () => {
               scopeSelect.dispatchEvent(new Event('change', { bubbles: true }));
               await new Promise((r) => setTimeout(r, 100));
 
-              const dateInput = tab?.containerEl?.querySelector('input[placeholder="2026-01-01"]');
+              const dateInput = tab?.containerEl?.querySelector('input[type="date"]');
               if (!(dateInput instanceof HTMLInputElement)) {
                 throw new Error('completedSinceDate input not found');
               }
 
-              dateInput.value = '2020-0';
+              dateInput.value = '2099-01-01';
               dateInput.dispatchEvent(new Event('input', { bubbles: true }));
               await new Promise((r) => setTimeout(r, 50));
               const duringTypingDate = p.settings.completedSinceDate;
               const duringTypingSyncTag = p.syncState.syncTag;
 
-              dateInput.value = '2099-01-01';
-              dateInput.dispatchEvent(new Event('input', { bubbles: true }));
-              dateInput.dispatchEvent(new Event('blur'));
+              dateInput.dispatchEvent(new Event('change', { bubbles: true }));
               await new Promise((r) => setTimeout(r, 150));
-              const afterFutureBlurDate = p.settings.completedSinceDate;
-              const afterFutureBlurSyncTag = p.syncState.syncTag;
+              const afterFutureChangeDate = p.settings.completedSinceDate;
+              const afterFutureChangeSyncTag = p.syncState.syncTag;
 
               await p.syncEngine.sync();
 
               dateInput.value = '2020-01-01';
               dateInput.dispatchEvent(new Event('input', { bubbles: true }));
-              dateInput.dispatchEvent(new Event('blur'));
+              dateInput.dispatchEvent(new Event('change', { bubbles: true }));
               await new Promise((r) => setTimeout(r, 150));
-              const afterEarlierBlurDate = p.settings.completedSinceDate;
-              const afterEarlierBlurSyncTag = p.syncState.syncTag;
-              const afterEarlierBlurRecordCount = Object.keys(p.syncState.records).length;
+              const afterEarlierChangeDate = p.settings.completedSinceDate;
+              const afterEarlierChangeSyncTag = p.syncState.syncTag;
+              const afterEarlierChangeRecordCount = Object.keys(p.syncState.records).length;
 
               app.setting.close();
               return {
                 duringTypingDate,
                 duringTypingSyncTag,
-                afterFutureBlurDate,
-                afterFutureBlurSyncTag,
-                afterEarlierBlurDate,
-                afterEarlierBlurSyncTag,
-                afterEarlierBlurRecordCount,
+                afterFutureChangeDate,
+                afterFutureChangeSyncTag,
+                afterEarlierChangeDate,
+                afterEarlierChangeSyncTag,
+                afterEarlierChangeRecordCount,
               };
             })()`,
             { timeoutMs: 40_000 },
@@ -430,11 +433,11 @@ describe('E2E 文件路径、区块与同步范围配置验证', () => {
 
           expect(uiCheck.duringTypingDate).toBe('');
           expect(uiCheck.duringTypingSyncTag).toBeTruthy();
-          expect(uiCheck.afterFutureBlurDate).toBe('2099-01-01');
-          expect(uiCheck.afterFutureBlurSyncTag).toBeNull();
-          expect(uiCheck.afterEarlierBlurDate).toBe('2020-01-01');
-          expect(uiCheck.afterEarlierBlurSyncTag).toBeNull();
-          expect(uiCheck.afterEarlierBlurRecordCount).toBeGreaterThanOrEqual(1);
+          expect(uiCheck.afterFutureChangeDate).toBe('2099-01-01');
+          expect(uiCheck.afterFutureChangeSyncTag).toBeNull();
+          expect(uiCheck.afterEarlierChangeDate).toBe('2020-01-01');
+          expect(uiCheck.afterEarlierChangeSyncTag).toBeNull();
+          expect(uiCheck.afterEarlierChangeRecordCount).toBeGreaterThanOrEqual(1);
 
           const dryPlan = await obsidian.dev.evalJsonAsync<{
             hasDoneBackfill: boolean;

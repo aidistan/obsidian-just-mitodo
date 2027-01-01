@@ -143,7 +143,7 @@ describe('E2E UI 弹窗与设置页控件联动', () => {
               let hasSinceDateInput = false;
               const scopeDeadline = Date.now() + 3000;
               while (Date.now() < scopeDeadline) {
-                if (container.querySelector('input[placeholder="2026-01-01"]')) {
+                if (container.querySelector('input[type="date"]')) {
                   hasSinceDateInput = true;
                   break;
                 }
