@@ -1,6 +1,6 @@
 {
   "name": "obsidian-just-mitodo",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Just two-way sync for Xiaomi Todo that works with Tasks.",
   "license": "MIT",
   "main": "main.js",
