@@ -5,7 +5,7 @@ import {
   partitionLocalTasks,
   planThreeWaySync,
 } from '../../../src/sync/planner';
-import { makeRemoteTodo, makeSettings, makeSnapshot } from '../helpers/fixtures';
+import { makeRemoteTodo, makeSnapshot } from '../helpers/fixtures';
 
 describe('sync/planner', () => {
   it('plans create-remote, create-local, update-remote, update-local, and duplicate anchor splits', () => {
@@ -39,7 +39,6 @@ describe('sync/planner', () => {
         '1': makeSnapshot(baseItem, 1000),
         '2': makeSnapshot(base2, 1000),
       },
-      settings: makeSettings({ writeCreatedDate: false }),
       formatOpts: {
         taskFormat: 'emoji',
         writeCreatedDate: false,
@@ -102,7 +101,6 @@ describe('sync/planner', () => {
         '3': makeSnapshot(base3, 1000),
         '4': makeSnapshot(base4, 1000),
       },
-      settings: makeSettings({ writeCreatedDate: false }),
       formatOpts: {
         taskFormat: 'emoji',
         writeCreatedDate: false,
@@ -134,7 +132,7 @@ describe('sync/planner', () => {
     ).toBe(true);
   });
 
-  it('protects remote completed tasks when deleteRemoteCompleted=false and reformats unchanged tasks on config change', () => {
+  it('syncs remote completed tasks, deletes remote on local removal of completed tasks, and reformats unchanged tasks on config change', () => {
     const doneBase = makeRemoteTodo({
       id: '10',
       title: '已完成归档',
@@ -146,6 +144,12 @@ describe('sync/planner', () => {
       dueAt: parseLocalDateTime('2026-05-01'),
       createdAt: parseLocalDateTime('2026-04-01')!,
     });
+    const remoteDoneNew = makeRemoteTodo({
+      id: '12',
+      title: '云端历史已完成',
+      completed: true,
+      completedAt: parseLocalDateTime('2026-03-20'),
+    });
 
     const md = '- [ ] 存量待办 #old 📅 2026-05-01 ➕ 2026-04-01 ^mi-11';
     const doc = parseDocumentTasks(md, '', '#new', '#old');
@@ -155,18 +159,13 @@ describe('sync/planner', () => {
       doc,
       localById,
       localNewTasks,
-      remoteItems: [],
+      remoteItems: [remoteDoneNew],
       remoteDeletedIds: [],
       isFullSync: false,
       baseRecords: {
         '10': makeSnapshot(doneBase, 1000),
         '11': makeSnapshot(activeBase, 1000),
       },
-      settings: makeSettings({
-        deleteRemoteCompleted: false,
-        writeCreatedDate: false,
-        defaultTag: '#new',
-      }),
       formatOpts: {
         taskFormat: 'dataview',
         writeCreatedDate: false,
@@ -176,13 +175,16 @@ describe('sync/planner', () => {
       localMtime: 2000,
     });
 
-    expect(plan.summary.deletedRemote).toBe(0);
+    expect(plan.summary.createdLocal).toBe(1);
     expect(
       plan.operations.some(
-        (op) =>
-          op.kind === 'drop-snapshot' &&
-          op.id === '10' &&
-          op.reason === 'completed-protected',
+        (op) => op.kind === 'create-local' && op.id === '12',
+      ),
+    ).toBe(true);
+    expect(plan.summary.deletedRemote).toBe(1);
+    expect(
+      plan.operations.some(
+        (op) => op.kind === 'delete-remote' && op.id === '10',
       ),
     ).toBe(true);
     const reformatOp = plan.operations.find(
@@ -224,7 +226,6 @@ describe('sync/planner', () => {
       remoteDeletedIds: [],
       isFullSync: false,
       baseRecords: { '20': baseSnapshot },
-      settings: makeSettings(),
       formatOpts: {
         taskFormat: 'emoji',
         writeCreatedDate: false,
@@ -259,7 +260,6 @@ describe('sync/planner', () => {
       remoteDeletedIds: [],
       isFullSync: true,
       baseRecords: {},
-      settings: makeSettings(),
       formatOpts: {
         taskFormat: 'emoji',
         writeCreatedDate: false,
@@ -284,7 +284,6 @@ describe('sync/planner', () => {
       remoteDeletedIds: [],
       isFullSync: false,
       baseRecords: {},
-      settings: makeSettings(),
       formatOpts: {
         taskFormat: 'emoji',
         writeCreatedDate: false,

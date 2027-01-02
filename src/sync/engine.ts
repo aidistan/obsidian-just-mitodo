@@ -157,11 +157,6 @@ export class ThreeWaySyncEngine {
           `[Sync] Resetting baseline for safety (${baseline.resetReasons.join(', ')}) -> full pull`,
         );
       }
-      if (baseline.needsCompletedBackfill) {
-        this.debugLog(
-          `[Sync] Completed sync scope widened or legacy baseline (${prevState.syncedCompletedScope ?? 'legacy'}/${prevState.syncedCompletedSinceDate ?? ''} -> ${settings.completedSyncScope}/${baseline.currentCompletedSinceDate}) -> full pull`,
-        );
-      }
 
       // 3. Fetch remote changes
       const remoteRes = await withRetry(
@@ -182,7 +177,6 @@ export class ThreeWaySyncEngine {
         remoteDeletedIds: remoteRes.deletedIds,
         isFullSync: remoteRes.isFullSync,
         baseRecords: baseline.effectivePrevRecords,
-        settings,
         formatOpts,
         localMtime,
       });
@@ -390,11 +384,6 @@ export class ThreeWaySyncEngine {
           case 'drop-snapshot': {
             delete nextRecords[op.id];
             hasStateChanges = true;
-            if (op.reason === 'completed-protected') {
-              this.debugLog(
-                `[Sync] Local removed completed task id=${op.id}; skipping remote delete per setting`,
-              );
-            }
             break;
           }
 
@@ -561,12 +550,6 @@ export class ThreeWaySyncEngine {
           appliedDefaultTag: currentDefaultTag,
           syncedTargetFilePath: baseline.currentTargetFilePath,
           syncedSectionHeading: baseline.currentSectionHeading,
-          syncedCompletedScope: syncSucceeded
-            ? settings.completedSyncScope
-            : prevState.syncedCompletedScope,
-          syncedCompletedSinceDate: syncSucceeded
-            ? baseline.currentCompletedSinceDate
-            : prevState.syncedCompletedSinceDate,
         });
       }
 

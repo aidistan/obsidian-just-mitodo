@@ -13,7 +13,6 @@ import { detectTasksPluginFormat } from '../obsidian/tasks-format';
 import { normalizeTargetFilePath } from '../sync/policy';
 import {
   DEFAULT_SETTINGS,
-  type CompletedSyncScope,
   type PluginSettings,
   type ProviderType,
 } from '../types';
@@ -97,7 +96,6 @@ class SectionHeadingSuggest extends AbstractInputSuggest<string> {
 
 export class JustMiTodoSettingTab extends PluginSettingTab {
   private draftSectionHeading = '';
-  private draftCompletedSinceDate = '';
 
   constructor(
     app: App,
@@ -114,21 +112,8 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
     this.draftSectionHeading = this.plugin.settings.sectionHeading;
   }
 
-  private async commitCompletedScopeChanges(
-    scope: CompletedSyncScope = this.plugin.settings.completedSyncScope,
-  ): Promise<void> {
-    await this.plugin.updateCompletedSyncScope(
-      scope,
-      this.draftCompletedSinceDate,
-    );
-    this.draftCompletedSinceDate = this.plugin.settings.completedSinceDate;
-  }
-
   hide(): void {
-    void (async () => {
-      await this.commitTargetChanges();
-      await this.commitCompletedScopeChanges();
-    })();
+    void this.commitTargetChanges();
   }
 
   getControlValue(key: string): unknown {
@@ -178,14 +163,6 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
         await this.plugin.savePluginData();
         return;
       }
-      case 'completedSyncScope':
-        await this.commitCompletedScopeChanges(value as CompletedSyncScope);
-        this.refreshDomState();
-        return;
-      case 'deleteRemoteCompleted':
-        this.plugin.settings.deleteRemoteCompleted = Boolean(value);
-        await this.plugin.savePluginData();
-        return;
       case 'syncOnStartup':
         this.plugin.settings.syncOnStartup = Boolean(value);
         await this.plugin.savePluginData();
@@ -246,7 +223,6 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
 
   getSettingDefinitions(): SettingDefinitionItem[] {
     this.draftSectionHeading = this.plugin.settings.sectionHeading;
-    this.draftCompletedSinceDate = this.plugin.settings.completedSinceDate;
 
     const isWebProvider = this.plugin.settings.provider === 'webcookie';
     const hcCreds = this.plugin.credentialStore.getHyperConnectCredentials();
@@ -460,57 +436,7 @@ export class JustMiTodoSettingTab extends PluginSettingTab {
         ],
       },
 
-      // 3. Sync scope
-      {
-        type: 'group',
-        heading: t('secSyncScope'),
-        items: [
-          {
-            name: t('settingCompletedScopeName'),
-            desc: t('settingCompletedScopeDesc'),
-            control: {
-              type: 'dropdown',
-              key: 'completedSyncScope',
-              options: {
-                'incomplete-only': t('scopeIncompleteOnly'),
-                'since-date': t('scopeSinceDate'),
-                all: t('scopeAll'),
-              },
-            },
-          },
-          {
-            name: t('settingCompletedSinceName'),
-            desc: t('settingCompletedSinceDesc'),
-            visible: () =>
-              this.plugin.settings.completedSyncScope === 'since-date',
-            render: (setting: Setting) => {
-              setting.addText((text) => {
-                text.inputEl.type = 'date';
-                text
-                  .setValue(this.draftCompletedSinceDate)
-                  .onChange((value) => {
-                    this.draftCompletedSinceDate = value;
-                  });
-                text.inputEl.addEventListener('change', () => {
-                  void this.commitCompletedScopeChanges().then(() => {
-                    text.setValue(this.plugin.settings.completedSinceDate);
-                  });
-                });
-              });
-            },
-          },
-          {
-            name: t('settingDeleteCompletedName'),
-            desc: t('settingDeleteCompletedDesc'),
-            control: {
-              type: 'toggle',
-              key: 'deleteRemoteCompleted',
-            },
-          },
-        ],
-      },
-
-      // 4. Automatic sync
+      // 3. Automatic sync
       {
         type: 'group',
         heading: t('secAutoSync'),

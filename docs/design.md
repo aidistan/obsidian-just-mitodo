@@ -46,7 +46,7 @@ flowchart TB
 ### 1. 任务锚定与基线快照
 
 * **唯一标识锚点**：每条已同步主任务行尾写入 Obsidian 原生 Block ID `^mi-<id>`（Obsidian Tasks 原生跳过行尾 `^block-id`，阅读视图自动隐藏；解析器同时向后兼容旧版 `<!-- mi:<id> -->` 注释并在更新时自动迁移）；缩进子任务行（4 空格或 Tab）与缩进普通列表行作为子待办与备注归属其下。
-* **基线快照（`data.json` → `syncState`）**：记录 `syncTag`、`lastSyncAt`、`appliedDefaultTag`、`syncedTargetFilePath`、`syncedSectionHeading`、`syncedCompletedScope`、`syncedCompletedSinceDate` 与 `records[id]`（含 `tag`/`eTag`、`title`、`completed`、`dueAt`、`recurrence`、`createdAt`、`subtasksHash`、`contentHash`、`remoteUpdatedAt`、`localUpdatedAt` 及可选轻量远端非内容元数据 `remoteMeta?: { folderId?, colorLabel?, customSortId? }`，用于增量更新时保留小米端分组、颜色与自定义排序）。
+* **基线快照（`data.json` → `syncState`）**：记录 `syncTag`、`lastSyncAt`、`appliedDefaultTag`、`syncedTargetFilePath`、`syncedSectionHeading` 与 `records[id]`（含 `tag`/`eTag`、`title`、`completed`、`dueAt`、`recurrence`、`createdAt`、`subtasksHash`、`contentHash`、`remoteUpdatedAt`、`localUpdatedAt` 及可选轻量远端非内容元数据 `remoteMeta?: { folderId?, colorLabel?, customSortId? }`，用于增量更新时保留小米端分组、颜色与自定义排序）。
 
 ### 2. 三路变更判定矩阵
 
@@ -57,22 +57,22 @@ flowchart TB
 | 存在（无 `^mi-ID`） | 不存在 | 不存在 | **Obsidian 新增** | 推送创建 → 回写 `^mi-ID` → 写入快照 |
 | 存在（有 `^mi-ID`） | 不存在 | 不存在（全量同步） | **孤儿锚点重建** | 保守防误删：推送创建新任务 → 替换行尾为新 `^mi-ID` → 写入快照（Dry-run 显式标注） |
 | 存在（有 `^mi-ID`） | 不存在 | 存在 | **小米端已删除** | 若本地无改则移除本地任务并清快照；若本地有改则保留本地并重建远端 |
-| 不存在 | 存在 | 不存在 | **小米端新增** | 按已完成范围策略过滤 → 写入本地（附 `^mi-ID`） → 写入快照 |
-| 不存在 | 存在 | 存在 | **Obsidian 端已删除** | 若远端有改则恢复本地；否则受已完成保护开关约束决定是否删除云端 |
+| 不存在 | 存在 | 不存在 | **小米端新增** | 写入本地（附 `^mi-ID`，未完成与已完成任务均全量同步） → 写入快照 |
+| 不存在 | 存在 | 存在 | **Obsidian 端已删除** | 若远端有改则恢复本地；否则同步删除云端（未完成与已完成任务行为一致） |
 | 有变化 | 无变化 | 存在 | **Obsidian 修改** | 推送最新字段到小米 → 更新快照 |
 | 无变化 | 有变化 | 存在 | **小米端修改** | 局部更新本地对应行（保留私有元数据） → 更新快照 |
 | 有变化 | 有变化 | 存在 | **双端并发冲突** | Last-Write-Wins（对比 `remote.updatedAt` 与本地文件 `mtime`），保留较新方并弹出 `Notice` |
 
-### 3. 范围控制、防重入与容错
+### 3. 防误删、防重入与容错
 
-* **已完成任务策略与自动回填**：支持 `incomplete-only`（默认）、`since-date`（指定起始日期 `YYYY-MM-DD`，设置页采用原生日期选择器 `<input type="date">` 并在变更 / 关闭设置页时提交）、`all`（全量历史）；并提供 `deleteRemoteCompleted` 开关防止 Obsidian 归档移除已完成项时误删云端记录。当放宽同步范围或调早起始日期时，设置层会静默清空 `syncTag`（保留 `records` 基线），同步引擎（含 `dryRun`）同时基于 `syncedCompletedScope` / `syncedCompletedSinceDate` 自检放宽与旧快照升级，自动降级为一次全量拉取以回填历史已完成项；收窄范围仅影响后续新拉取，不删除本地已同步记录。
+* **全量对等同步语义**：默认双向同步所有未完成与已完成任务（平铺写入目标笔记）；本地删除任意已同步任务（无论是否已完成），只要远端无并发修改，均同步删除云端记录。
 * **目标变更与缺失防误删保护**：`targetFilePath` 默认为空（未配置）；未配置时跳过同步——手动同步、预览（直接拦截不打开弹窗）、登录后触发与启动自动同步弹出 `Notice` 提示先配置「MiTodo 同步文件路径」，后台定时轮询与编辑防抖静默跳过。设置页中 `targetFilePath` 采用 Obsidian 1.13 原生声明式 `file` 文件选择控件（过滤 `.md` 文件，仅允许选择 Vault 中已存在的 Markdown 文件，支持清空）；`sectionHeading` 在 `targetFilePath` 为空时自动隐藏，选定文件后显示并提供基于当前目标文件 `metadataCache` 的标题自动补全，采用选中 / 失焦（`blur`）/ 回车（`Enter`）/ 关闭设置页（`hide` 串行提交）统一提交。任一目标发生实质变更时自动取消编辑防抖并重置 `syncState`。若用户在 Obsidian 内直接重命名或移动当前同步文件，插件通过 `vault.on('rename')` 自动跟随更新 `targetFilePath` 与 `syncedTargetFilePath` 并保留已有基线（不触发 `fileMissing` 重建）。当路径非空时，同步引擎（含 `dryRun`）同步前同时自检目标路径/标题是否与基线一致、以及目标文件或指定标题区块是否缺失，一旦触发即自动降级为空基线全量拉取并按需重建文件，避免误删云端待办。
 * **Dry-run 预览**：`engine.dryRun()` 复用同一套判定逻辑，仅计算并返回变更清单，不写远端、不改文件、不更新快照。
 * **防重入、写回保护与状态代际隔离**：
   * 同步互斥锁阻止并发执行；写回本地文件时通过 `vault.process` 原子写回并记录最终写入内容的哈希与 5 秒抑制窗口，`vault.on('modify')` 检测到自写入即跳过。
   * **TOCTOU 写回保护**：若同步网络请求期间目标文件被外部修改，写回阶段重解析最新文件内容，按 `^mi-<id>` 重定位常规更新/删除、按原行文本匹配保底回写新建锚点、按最新标题区块末尾追加新任务；未能重定位的常规编辑跳过覆盖、回滚对应条目快照并记入 `summary.errors`（暂不推进 `syncTag`），绝不整文件覆盖用户新写内容。
-  * **代际版本号防竞态**：在切换通道、变更目标路径/标题、调整已完成范围、重置基线与退出登录时递增 `configGeneration` 并取消防抖；写回目标文件前（锁定同步启动时的文件路径）与落盘 `syncState` 前校验代际，若代际已变更则立即中止落盘并抛出专用中断标记，后台同步静默忽略，手动同步温和提示已取消。
-* **频控、重试与认证保护**：批量写操作按 `requestIntervalMs`（默认 `300 ms`）节流；重试退避基准与 `requestIntervalMs` 解耦（固定默认 `400 ms` 起步指数退避，最多 2 次），仅对网络传输抖动、`429`、`5xx` 及显式可重试错误重试，对 `AuthExpiredError`、JSON 解析异常及不可重试的协议/结构错误（如分页截断、非法重定向、`eTag` 二次冲突）直接中止；单条失败不更新该条快照；中途遇到 `AuthExpiredError`（`401`/`403`）时先将本轮已完成的本地锚点/变更与 `nextRecords` 安全落盘（保持 `syncTag` 与已完成范围游标不推进），再上抛异常暂停后台轮询并提示重新登录。
+  * **代际版本号防竞态**：在切换通道、变更目标路径/标题、重置基线与退出登录时递增 `configGeneration` 并取消防抖；写回目标文件前（锁定同步启动时的文件路径）与落盘 `syncState` 前校验代际，若代际已变更则立即中止落盘并抛出专用中断标记，后台同步静默忽略，手动同步温和提示已取消。
+* **频控、重试与认证保护**：批量写操作按 `requestIntervalMs`（默认 `300 ms`）节流；重试退避基准与 `requestIntervalMs` 解耦（固定默认 `400 ms` 起步指数退避，最多 2 次），仅对网络传输抖动、`429`、`5xx` 及显式可重试错误重试，对 `AuthExpiredError`、JSON 解析异常及不可重试的协议/结构错误（如分页截断、非法重定向、`eTag` 二次冲突）直接中止；单条失败不更新该条快照；中途遇到 `AuthExpiredError`（`401`/`403`）时先将本轮已完成的本地锚点/变更与 `nextRecords` 安全落盘（保持 `syncTag` 不推进），再上抛异常暂停后台轮询并提示重新登录。
 
 ### 4. 配置变更全路径生效与旧快照升级
 
@@ -122,9 +122,6 @@ flowchart TB
 | | 任务格式（只读） | — | 分组内独立只读设置行，展示当前遵循 Obsidian Tasks 插件探测到的生效格式（Emoji / Dataview） |
 | | `writeCreatedDate` | `true` | 拉取时是否写入创建日期（`➕ YYYY-MM-DD` 或 `[created:: YYYY-MM-DD]`） |
 | | `defaultTag` | 留空 | 新拉取任务自动附加单个标签（如 `#inbox`，禁止包含空白字符） |
-| **同步范围** | `completedSyncScope` | `incomplete-only` | `incomplete-only` / `since-date` / `all` |
-| | `completedSinceDate` | 留空 | `since-date` 模式下的起始日期（原生 `<input type="date">`，输出 `YYYY-MM-DD`） |
-| | `deleteRemoteCompleted` | `false` | 本地移除已完成任务时是否同步删除云端 |
 | **自动同步** | `syncOnStartup` / `startupDelaySeconds` | `true` / `10` | 启动自动同步开关与延迟秒数（开关关闭时隐藏延迟项；延迟需为 `≥ 0` 整数） |
 | | `autoSyncEnabled` / `autoSyncIntervalMinutes` | `true` / `15` | 定时同步开关与间隔分钟数（开关关闭时隐藏间隔项；间隔需为 `≥ 1` 整数） |
 | | `debounceSyncEnabled` / `debounceDelaySeconds` | `true` / `5` | 编辑防抖开关与延迟秒数（开关关闭时隐藏等待时间项；等待时间需为 `≥ 1` 整数） |

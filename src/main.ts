@@ -9,15 +9,12 @@ import { AuthExpiredError, type TodoProvider } from './providers/provider';
 import { WebCookieProvider } from './providers/webcookie';
 import { SYNC_STALE_ABORTED, ThreeWaySyncEngine } from './sync/engine';
 import {
-  isCompletedScopeWidened,
-  normalizeCompletedSinceDate,
   normalizeSectionHeading,
   normalizeTargetFilePath,
 } from './sync/policy';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_SYNC_STATE,
-  type CompletedSyncScope,
   type PluginPersistedData,
   type PluginSettings,
   type ProviderType,
@@ -235,54 +232,6 @@ export default class JustMiTodoPlugin extends Plugin {
     if (hadBaseline) {
       new Notice(t('syncTargetChangedReset'));
     }
-    return true;
-  }
-
-  async updateCompletedSyncScope(
-    nextScope: CompletedSyncScope,
-    rawSinceDate: string,
-  ): Promise<boolean> {
-    const prevScope = this.settings.completedSyncScope;
-    const prevSinceDate = normalizeCompletedSinceDate(
-      this.settings.completedSinceDate,
-    );
-    const nextSinceDate = normalizeCompletedSinceDate(rawSinceDate);
-
-    if (prevScope === nextScope && prevSinceDate === nextSinceDate) {
-      return false;
-    }
-
-    const widenedFromSettings = isCompletedScopeWidened(
-      prevScope,
-      prevSinceDate,
-      nextScope,
-      nextSinceDate,
-    );
-    const widenedFromBaseline =
-      this.syncState.syncTag !== null &&
-      isCompletedScopeWidened(
-        this.syncState.syncedCompletedScope,
-        this.syncState.syncedCompletedSinceDate,
-        nextScope,
-        nextSinceDate,
-      );
-
-    this.configGeneration += 1;
-    this.scheduler.cancelDebounce();
-    this.settings.completedSyncScope = nextScope;
-    this.settings.completedSinceDate = nextSinceDate;
-
-    if (
-      (widenedFromSettings || widenedFromBaseline) &&
-      this.syncState.syncTag !== null
-    ) {
-      this.syncState.syncTag = null;
-      this.debugLog(
-        `[Settings] Completed sync scope widened (${prevScope}/${prevSinceDate} -> ${nextScope}/${nextSinceDate}); cleared syncTag for full backfill`,
-      );
-    }
-
-    await this.savePluginData();
     return true;
   }
 

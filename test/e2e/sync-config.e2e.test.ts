@@ -17,9 +17,9 @@ import {
 } from './helpers/mitodo';
 import { test } from './helpers/obsidian';
 
-describe('E2E 文件路径、区块与同步范围配置验证', () => {
+describe('E2E 文件路径与区块配置验证', () => {
   test(
-    '文件与同步范围配置：sectionHeading 区块隔离、defaultTag、writeCreatedDate 与已完成保护',
+    '文件与格式配置：sectionHeading 区块隔离、defaultTag、writeCreatedDate 与已完成对等删除',
     async ({ obsidian }) => {
       await ensureProviderAuthenticated(obsidian, 'hyperconnect', {
         forceLogin: false,
@@ -43,8 +43,6 @@ describe('E2E 文件路径、区块与同步范围配置验证', () => {
             sectionHeading: '## 小米待办',
             defaultTag: testDefaultTag,
             writeCreatedDate: true,
-            completedSyncScope: 'incomplete-only',
-            deleteRemoteCompleted: false,
           },
           cleanupPrefixes: [prefix],
         },
@@ -124,11 +122,10 @@ describe('E2E 文件路径、区块与同步范围配置验证', () => {
             'hyperconnect',
             prefix,
           );
-          const protectedRemote = remoteItems.find(
+          const removedRemote = remoteItems.find(
             (item) => item.id === localId,
           );
-          expect(protectedRemote).toBeDefined();
-          expect(protectedRemote?.completed).toBe(true);
+          expect(removedRemote).toBeUndefined();
           expect(await obsidian.dev.runtimeErrors()).toEqual([]);
         },
       );
@@ -294,189 +291,6 @@ describe('E2E 文件路径、区块与同步范围配置验证', () => {
             prefix,
           );
           expect(remoteItems.some((item) => item.id === miId)).toBe(true);
-          expect(await obsidian.dev.runtimeErrors()).toEqual([]);
-        },
-      );
-    },
-    90_000,
-  );
-
-  test(
-    '放宽已完成任务同步范围后自动触发全量回填（含设置页日期提交与收窄保留本地）',
-    async ({ obsidian }) => {
-      await ensureProviderAuthenticated(obsidian, 'hyperconnect', {
-        forceLogin: false,
-      });
-
-      const prefix = makeE2ePrefix('completed-backfill');
-      const { dirPath, filePath: targetPath } = makeSandboxPath(
-        'completed-backfill',
-        'completed-backfill.md',
-      );
-
-      await withIsolatedPluginSession(
-        obsidian,
-        {
-          provider: 'hyperconnect',
-          targetFilePath: targetPath,
-          sandboxDirToClean: dirPath,
-          settingsOverrides: {
-            completedSyncScope: 'incomplete-only',
-            completedSinceDate: '',
-          },
-          cleanupPrefixes: [prefix],
-        },
-        async () => {
-          await obsidian.dev.resetDiagnostics();
-
-          const openTitle = `${prefix} 未完成基线任务`;
-          const doneTitle = `${prefix} 历史已完成回填任务`;
-          const open = await createRemoteTodoDirect(obsidian, 'hyperconnect', {
-            title: openTitle,
-            completed: false,
-          });
-          const done = await createRemoteTodoDirect(obsidian, 'hyperconnect', {
-            title: doneTitle,
-            completed: true,
-          });
-
-          const afterInitial = await writeAndSync(obsidian, targetPath, '');
-          expect(afterInitial).toContain(openTitle);
-          expect(afterInitial).toContain(`^mi-${open.id}`);
-          expect(afterInitial).not.toContain(doneTitle);
-
-          const initialState = await obsidian.dev.evalJsonAsync<{
-            syncTag: string | null;
-            syncedCompletedScope?: string;
-            recordCount: number;
-          }>(
-            `(() => {
-              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
-              return {
-                syncTag: p.syncState.syncTag,
-                syncedCompletedScope: p.syncState.syncedCompletedScope,
-                recordCount: Object.keys(p.syncState.records).length,
-              };
-            })()`,
-            { timeoutMs: 15_000 },
-          );
-          expect(initialState.syncTag).toBeTruthy();
-          expect(initialState.syncedCompletedScope).toBe('incomplete-only');
-
-          const uiCheck = await obsidian.dev.evalJsonAsync<{
-            duringTypingDate: string;
-            duringTypingSyncTag: string | null;
-            afterFutureChangeDate: string;
-            afterFutureChangeSyncTag: string | null;
-            afterEarlierChangeDate: string;
-            afterEarlierChangeSyncTag: string | null;
-            afterEarlierChangeRecordCount: number;
-          }>(
-            `(async () => {
-              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
-              app.setting.open();
-              app.setting.openTabById(${PLUGIN_ID_LITERAL});
-              await new Promise((r) => setTimeout(r, 150));
-
-              const tab = app.setting.activeTab;
-              const selects = Array.from(tab?.containerEl?.querySelectorAll('select') ?? []);
-              const scopeSelect = selects.find((el) =>
-                Array.from(el.options).some((o) => o.value === 'since-date'),
-              );
-              if (!(scopeSelect instanceof HTMLSelectElement)) {
-                throw new Error('completedSyncScope dropdown not found');
-              }
-
-              scopeSelect.value = 'since-date';
-              scopeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-              await new Promise((r) => setTimeout(r, 100));
-
-              const dateInput = tab?.containerEl?.querySelector('input[type="date"]');
-              if (!(dateInput instanceof HTMLInputElement)) {
-                throw new Error('completedSinceDate input not found');
-              }
-
-              dateInput.value = '2099-01-01';
-              dateInput.dispatchEvent(new Event('input', { bubbles: true }));
-              await new Promise((r) => setTimeout(r, 50));
-              const duringTypingDate = p.settings.completedSinceDate;
-              const duringTypingSyncTag = p.syncState.syncTag;
-
-              dateInput.dispatchEvent(new Event('change', { bubbles: true }));
-              await new Promise((r) => setTimeout(r, 150));
-              const afterFutureChangeDate = p.settings.completedSinceDate;
-              const afterFutureChangeSyncTag = p.syncState.syncTag;
-
-              await p.syncEngine.sync();
-
-              dateInput.value = '2020-01-01';
-              dateInput.dispatchEvent(new Event('input', { bubbles: true }));
-              dateInput.dispatchEvent(new Event('change', { bubbles: true }));
-              await new Promise((r) => setTimeout(r, 150));
-              const afterEarlierChangeDate = p.settings.completedSinceDate;
-              const afterEarlierChangeSyncTag = p.syncState.syncTag;
-              const afterEarlierChangeRecordCount = Object.keys(p.syncState.records).length;
-
-              app.setting.close();
-              return {
-                duringTypingDate,
-                duringTypingSyncTag,
-                afterFutureChangeDate,
-                afterFutureChangeSyncTag,
-                afterEarlierChangeDate,
-                afterEarlierChangeSyncTag,
-                afterEarlierChangeRecordCount,
-              };
-            })()`,
-            { timeoutMs: 40_000 },
-          );
-
-          expect(uiCheck.duringTypingDate).toBe('');
-          expect(uiCheck.duringTypingSyncTag).toBeTruthy();
-          expect(uiCheck.afterFutureChangeDate).toBe('2099-01-01');
-          expect(uiCheck.afterFutureChangeSyncTag).toBeNull();
-          expect(uiCheck.afterEarlierChangeDate).toBe('2020-01-01');
-          expect(uiCheck.afterEarlierChangeSyncTag).toBeNull();
-          expect(uiCheck.afterEarlierChangeRecordCount).toBeGreaterThanOrEqual(1);
-
-          const dryPlan = await obsidian.dev.evalJsonAsync<{
-            hasDoneBackfill: boolean;
-          }>(
-            `(async () => {
-              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
-              const plan = await p.syncEngine.dryRun();
-              return {
-                hasDoneBackfill: plan.actions.some(
-                  (a) => a.type === 'create-local' && a.id === ${JSON.stringify(done.id)},
-                ),
-              };
-            })()`,
-            { timeoutMs: 30_000 },
-          );
-          expect(dryPlan.hasDoneBackfill).toBe(true);
-
-          const afterBackfill = await syncAndRead(obsidian, targetPath);
-          expect(afterBackfill).toContain(doneTitle);
-          expect(afterBackfill).toContain(`^mi-${done.id}`);
-
-          const afterNarrow = await obsidian.dev.evalJsonAsync<{
-            syncTagAfterNarrow: string | null;
-            content: string;
-          }>(
-            `(async () => {
-              const p = app.plugins.plugins[${PLUGIN_ID_LITERAL}];
-              await p.updateCompletedSyncScope('incomplete-only', '2020-01-01');
-              const syncTagAfterNarrow = p.syncState.syncTag;
-              await p.syncEngine.sync();
-              const file = app.vault.getAbstractFileByPath(${JSON.stringify(targetPath)});
-              const content = file && 'stat' in file ? await app.vault.read(file) : '';
-              return { syncTagAfterNarrow, content };
-            })()`,
-            { timeoutMs: 30_000 },
-          );
-          expect(afterNarrow.syncTagAfterNarrow).toBeTruthy();
-          expect(afterNarrow.content).toContain(doneTitle);
-          expect(afterNarrow.content).toContain(`^mi-${done.id}`);
           expect(await obsidian.dev.runtimeErrors()).toEqual([]);
         },
       );

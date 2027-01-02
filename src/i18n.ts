@@ -94,7 +94,6 @@ const EN_LOCALE = {
     // Settings sections
     secAccount: 'Account & provider',
     secFileFormat: 'File & format',
-    secSyncScope: 'Sync scope',
     secAutoSync: 'Automatic sync',
     secAdvanced: 'Advanced & debug',
 
@@ -144,20 +143,6 @@ const EN_LOCALE = {
     settingDefaultTagDesc:
       'Optional tag (e.g. #inbox) appended to newly pulled tasks from Xiaomi Cloud.',
     settingDefaultTagPlaceholder: '#inbox',
-
-    // Sync scope settings
-    settingCompletedScopeName: 'Completed tasks sync scope',
-    settingCompletedScopeDesc:
-      'Control which historical completed tasks are pulled from Xiaomi Cloud.',
-    scopeIncompleteOnly: 'Incomplete tasks only (default)',
-    scopeSinceDate: 'Completed tasks since a specific date',
-    scopeAll: 'All historical completed tasks',
-    settingCompletedSinceName: 'Completed tasks start date',
-    settingCompletedSinceDesc:
-      'Only pull completed tasks created or completed on or after this date (YYYY-MM-DD).',
-    settingDeleteCompletedName: 'Sync deletion of completed tasks',
-    settingDeleteCompletedDesc:
-      'When disabled, removing a completed task in Obsidian will not delete it from Xiaomi Cloud.',
 
     // Auto sync settings
     settingStartupSyncName: 'Sync on startup',
@@ -287,7 +272,6 @@ const ZH_LOCALE = {
     // Settings sections
     secAccount: '账号与通道',
     secFileFormat: '文件与格式',
-    secSyncScope: '同步范围',
     secAutoSync: '自动同步',
     secAdvanced: '高级与调试',
 
@@ -337,19 +321,6 @@ const ZH_LOCALE = {
     settingDefaultTagDesc:
       '新拉取的小米待办自动附加的标签（如 #inbox），留空则不附加。',
     settingDefaultTagPlaceholder: '#inbox',
-
-    // Sync scope settings
-    settingCompletedScopeName: '已完成任务同步范围',
-    settingCompletedScopeDesc: '控制首次或增量同步时是否拉取云端历史已完成待办。',
-    scopeIncompleteOnly: '仅同步未完成任务（默认）',
-    scopeSinceDate: '同步指定日期之后的已完成任务',
-    scopeAll: '同步全部历史已完成任务',
-    settingCompletedSinceName: '已完成任务起始日期',
-    settingCompletedSinceDesc:
-      '仅同步该日期及之后创建或完成的已完成任务（格式 YYYY-MM-DD）。',
-    settingDeleteCompletedName: '移除已完成任务时同步删除云端记录',
-    settingDeleteCompletedDesc:
-      '关闭时，在 Obsidian 中归档或删除已完成任务不会删除小米云端记录。',
 
     // Auto sync settings
     settingStartupSyncName: '启动自动同步',

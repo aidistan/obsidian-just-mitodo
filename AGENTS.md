@@ -53,7 +53,7 @@ src/
     parser.ts                # 文档与 sectionHeading 区块扫描、任务树解析与内容哈希
     writer.ts                # 新任务序列化、无损局部 patch、配置变更 reformat 与 applyLineEdits
   sync/
-    policy.ts                # 纯策略：路径/标题规范化、已完成范围与旧快照升级检测、防误删、提醒时分保留
+    policy.ts                # 纯策略：路径/标题规范化、旧快照升级检测、防误删、提醒时分保留
     planner.ts               # 纯三路合并决策引擎（dryRun 与正式同步共享）
     retry.ts                 # 指数退避重试与错误分类
     engine.ts                # 瘦同步协调器（互斥锁、自写入防回环、节流执行与快照落盘）
@@ -72,7 +72,7 @@ src/
     tasks-format.ts          # 运行时探测 Obsidian Tasks 插件格式（Emoji / Dataview）
     scheduler.ts             # 启动延迟、定时轮询与编辑防抖调度器
   ui/
-    settings-tab.ts          # 设置页（双通道切换、文件格式、同步范围、自动同步）
+    settings-tab.ts          # 设置页（双通道切换、文件格式、自动同步、高级与调试）
     qr-login-modal.ts        # 双通道通用小米二维码扫码登录弹窗
     web-cookie-modal.ts      # Web Cookie 手动粘贴兜底弹窗
     dry-run-modal.ts         # 同步变更预览弹窗

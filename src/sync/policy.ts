@@ -5,7 +5,6 @@ import {
 } from '../markdown/parser';
 import { parseLocalDateTime } from '../markdown/tokens';
 import type {
-  CompletedSyncScope,
   PluginSettings,
   RemoteTodoItem,
   SyncRecordSnapshot,
@@ -23,57 +22,6 @@ export function normalizeTargetFilePath(raw: string): string {
 
 export function normalizeSectionHeading(raw: string): string {
   return raw.trim();
-}
-
-export function normalizeCompletedSinceDate(raw: string): string {
-  return raw.trim();
-}
-
-export function parseCompletedSinceDateMs(raw: string): number | null {
-  return parseLocalDateTime(raw.trim());
-}
-
-function resolveCompletedScopeBound(
-  scope: CompletedSyncScope,
-  sinceDate: string,
-): number | null {
-  if (scope === 'all') return Number.NEGATIVE_INFINITY;
-  if (scope === 'incomplete-only') return null;
-  return parseCompletedSinceDateMs(sinceDate);
-}
-
-export function isCompletedScopeWidened(
-  prevScope: CompletedSyncScope | undefined,
-  prevSinceDate: string | undefined,
-  nextScope: CompletedSyncScope,
-  nextSinceDate: string,
-): boolean {
-  const nextBound = resolveCompletedScopeBound(nextScope, nextSinceDate);
-  if (nextBound === null) return false;
-  if (prevScope === undefined) return true;
-  const prevBound = resolveCompletedScopeBound(prevScope, prevSinceDate ?? '');
-  if (prevBound === null) return true;
-  return nextBound < prevBound;
-}
-
-export function shouldPullCompleted(
-  remote: RemoteTodoItem,
-  settings: PluginSettings,
-): boolean {
-  if (!remote.completed) return true;
-  if (settings.completedSyncScope === 'all') return true;
-  if (settings.completedSyncScope === 'incomplete-only') return false;
-  if (settings.completedSyncScope === 'since-date') {
-    const sinceTs = parseCompletedSinceDateMs(settings.completedSinceDate);
-    if (sinceTs === null) return false;
-    const relevantTs = Math.max(
-      remote.completedAt ?? 0,
-      remote.updatedAt ?? 0,
-      remote.createdAt ?? 0,
-    );
-    return relevantTs >= sinceTs;
-  }
-  return false;
 }
 
 export function resolvePreservedCreatedAt(
@@ -180,13 +128,11 @@ export interface BaselineEvaluationInput {
 export interface BaselineEvaluationResult {
   currentTargetFilePath: string;
   currentSectionHeading: string;
-  currentCompletedSinceDate: string;
   shouldResetBaseline: boolean;
   resetReasons: string[];
   effectivePrevRecords: Record<string, SyncRecordSnapshot>;
   baseSyncTag: string | null;
   needsCreatedAtBackfill: boolean;
-  needsCompletedBackfill: boolean;
   effectiveSyncTag: string | null;
 }
 
@@ -200,9 +146,6 @@ export function evaluateSyncBaseline(
   );
   const currentSectionHeading = normalizeSectionHeading(
     settings.sectionHeading,
-  );
-  const currentCompletedSinceDate = normalizeCompletedSinceDate(
-    settings.completedSinceDate,
   );
 
   const hasExistingRecords = Object.keys(prevState.records).length > 0;
@@ -237,29 +180,16 @@ export function evaluateSyncBaseline(
     );
 
   const baseSyncTag = shouldResetBaseline ? null : prevState.syncTag;
-  const needsCompletedBackfill =
-    !shouldResetBaseline &&
-    baseSyncTag !== null &&
-    isCompletedScopeWidened(
-      prevState.syncedCompletedScope,
-      prevState.syncedCompletedSinceDate,
-      settings.completedSyncScope,
-      currentCompletedSinceDate,
-    );
-
-  const effectiveSyncTag =
-    needsCreatedAtBackfill || needsCompletedBackfill ? null : baseSyncTag;
+  const effectiveSyncTag = needsCreatedAtBackfill ? null : baseSyncTag;
 
   return {
     currentTargetFilePath,
     currentSectionHeading,
-    currentCompletedSinceDate,
     shouldResetBaseline,
     resetReasons,
     effectivePrevRecords,
     baseSyncTag,
     needsCreatedAtBackfill,
-    needsCompletedBackfill,
     effectiveSyncTag,
   };
 }

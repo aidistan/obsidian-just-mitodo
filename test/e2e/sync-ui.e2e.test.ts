@@ -104,7 +104,6 @@ describe('E2E UI 弹窗与设置页控件联动', () => {
 
           const uiResult = await obsidian.dev.evalJsonAsync<{
             hasMaskedUid: boolean;
-            hasSinceDateInput: boolean;
             providerAfterSwitch: string;
             syncTagAfterSwitch: string | null;
             buttonCountAfterSwitch: number;
@@ -121,7 +120,7 @@ describe('E2E UI 弹窗与设置页控件联动', () => {
               let container = null;
               while (Date.now() < deadline) {
                 const candidate = app.setting.activeTab?.containerEl ?? null;
-                if (candidate && candidate.querySelectorAll('select.dropdown').length >= 3) {
+                if (candidate && candidate.querySelectorAll('select.dropdown').length >= 2) {
                   container = candidate;
                   break;
                 }
@@ -131,27 +130,8 @@ describe('E2E UI 弹窗与设置页控件联动', () => {
 
               const hasMaskedUid = (container.textContent ?? '').includes('***');
 
-              const selects1 = Array.from(container.querySelectorAll('select.dropdown'));
-              const scopeSelect = selects1.find((s) =>
-                Array.from(s.options).some((opt) => opt.value === 'since-date'),
-              );
-              if (!(scopeSelect instanceof HTMLSelectElement)) {
-                throw new Error('Scope dropdown missing');
-              }
-              scopeSelect.value = 'since-date';
-              scopeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-              let hasSinceDateInput = false;
-              const scopeDeadline = Date.now() + 3000;
-              while (Date.now() < scopeDeadline) {
-                if (container.querySelector('input[type="date"]')) {
-                  hasSinceDateInput = true;
-                  break;
-                }
-                await new Promise((r) => setTimeout(r, 30));
-              }
-
-              const selects2 = Array.from(container.querySelectorAll('select.dropdown'));
-              const providerSelect = selects2.find((s) =>
+              const selects = Array.from(container.querySelectorAll('select.dropdown'));
+              const providerSelect = selects.find((s) =>
                 Array.from(s.options).some((opt) => opt.value === 'webcookie'),
               );
               if (!(providerSelect instanceof HTMLSelectElement)) {
@@ -180,7 +160,6 @@ describe('E2E UI 弹窗与设置页控件联动', () => {
               app.setting.close();
               return {
                 hasMaskedUid,
-                hasSinceDateInput,
                 providerAfterSwitch,
                 syncTagAfterSwitch,
                 buttonCountAfterSwitch,
@@ -190,7 +169,6 @@ describe('E2E UI 弹窗与设置页控件联动', () => {
           );
 
           expect(uiResult.hasMaskedUid).toBe(true);
-          expect(uiResult.hasSinceDateInput).toBe(true);
           expect(uiResult.providerAfterSwitch).toBe('webcookie');
           expect(uiResult.syncTagAfterSwitch).toBeNull();
           expect(uiResult.buttonCountAfterSwitch).toBeGreaterThanOrEqual(3);

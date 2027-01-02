@@ -37,10 +37,6 @@ describe('E2E 双通道核心双向同步与跨通道互通', () => {
             provider,
             targetFilePath: targetPath,
             sandboxDirToClean: dirPath,
-            settingsOverrides: {
-              completedSyncScope: 'incomplete-only',
-              deleteRemoteCompleted: true,
-            },
             cleanupPrefixes: [prefix],
             cleanupProviders: [provider],
           },

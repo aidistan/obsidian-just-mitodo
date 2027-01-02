@@ -37,8 +37,8 @@
 | `markdown/tokens.test.ts` | 日期/时间严格合法性解析、Emoji & Dataview 双格式 Token 格式化、5 类重复周期解析、全局元数据清洗、扩展 `🔁` 规则防误吞正文与 `defaultTag` 规范化（`src/markdown/tokens.ts`） |
 | `markdown/parser.test.ts` | 双格式任务树、子待办/备注、YAML Frontmatter、CommonMark 围栏代码块跳过与 `sectionHeading` 区块边界、按天精度内容哈希（`src/markdown/parser.ts`） |
 | `markdown/writer.test.ts` | 新任务双格式输出、无损局部 Patch、跨格式 Reformat、自定义重复规则保留、标题防残留替换与 `applyLineEdits`（`src/markdown/writer.ts`） |
-| `sync/policy.test.ts` | 路径/标题规范化、已完成范围判定与放宽矩阵、防误删基线重置与旧快照回填判定、提醒时分与 `createdAt` 保留（`src/sync/policy.ts`） |
-| `sync/planner.test.ts` | 三路合并全矩阵、并发冲突（Last-Write-Wins）、修改-删除双向冲突、重复 `^mi-<id>` 拆分、全量孤儿锚点重建、远端元数据保留、已完成保护与配置全路径重排（`src/sync/planner.ts`） |
+| `sync/policy.test.ts` | 路径/标题规范化、防误删基线重置与旧快照回填判定、提醒时分与 `createdAt` 保留（`src/sync/policy.ts`） |
+| `sync/planner.test.ts` | 三路合并全矩阵、并发冲突（Last-Write-Wins）、修改-删除双向冲突、重复 `^mi-<id>` 拆分、全量孤儿锚点重建、远端元数据保留、已完成任务全量对等同步与配置全路径重排（`src/sync/planner.ts`） |
 | `sync/retry.test.ts` | `AuthExpiredError`、`SyntaxError` 及不可重试 `ProviderApiError` 不重试，`429`/`5xx`/网络错误指数退避重试（`src/sync/retry.ts`） |
 | `sync/engine.test.ts` | 三路合并引擎编排：双向 CRUD、`dryRun` 无副作用、自写入防回环、TOCTOU 并发编辑保护、中途 `AuthExpiredError` 部分落盘、代际失效中止、路径/标题往返防误删、配置完整往返、旧快照升级回填与部分失败重试（`src/sync/engine.ts`） |
 | `providers/crypto.test.ts` | Web Crypto AES-128/256-CBC 加解密、非法密钥长度抛错、SHA-1 签名、`generateDeviceId`、`deriveUDevId` 与 `simpleHash`（`src/providers/crypto.ts`） |
@@ -61,7 +61,7 @@
 
 ### 强制测试设计要求
 
-1. **配置全路径与往返覆盖**：凡涉及开关或枚举型配置（如 `writeCreatedDate`、`defaultTag`、`completedSyncScope`、Tasks `Emoji ↔ Dataview` 格式），单元测试必须覆盖**完整状态往返**（如 `开 → 关 → 开`、`A → B → A`）以及「新增写入 / 远端更新 / 无变更重排」三条路径，禁止仅测试空态首次同步。
+1. **配置全路径与往返覆盖**：凡涉及开关或枚举型配置（如 `writeCreatedDate`、`defaultTag`、Tasks `Emoji ↔ Dataview` 格式），单元测试必须覆盖**完整状态往返**（如 `开 → 关 → 开`、`A → B → A`）以及「新增写入 / 远端更新 / 无变更重排」三条路径，禁止仅测试空态首次同步。
 2. **存量旧快照升级自检**：修改 `SyncState` / `SyncRecordSnapshot` 字段或依赖远端新字段时，必须补充「旧版快照缺失新字段 + 非空 `syncTag` 增量返回空变更」用例，验证自动降级全量回填生效。
 3. **Obsidian 运行时差异模拟**：涉及 `requestUrl` 响应头解析的测试须同时覆盖 `set-cookie` 为 `string` 与 `string[]` 及大小写差异的场景。
 4. **Mock 边界约束**：`test/mocks/obsidian.ts` 仅模拟 Obsidian 宿主接口契约，禁止在 Mock 中塞入业务逻辑；新增单测套件后必须同步更新上表（`pnpm run test:docs` 会自动校验）。
@@ -104,7 +104,7 @@
 - `smoke.e2e.test.ts`：插件加载与启用、重载零运行时报错、核心命令注册与 `reset-sync-state` 验证。
 - `sync-providers.e2e.test.ts`：HyperConnect 与 WebCookie 双通道对称双向 CRUD 闭环，以及跨通道切换（自动清 `syncTag`）与一致性验证。
 - `sync-fields.e2e.test.ts`：字段双向映射（子待办/备注/截止日期/重复周期）、远端更新时私有元数据无损保留、增量推送本地修改时保留云端 `createTime` 与快照 `createdAt`。
-- `sync-config.e2e.test.ts`：`sectionHeading` 区块隔离、`defaultTag`/`writeCreatedDate`/`deleteRemoteCompleted`、切换 `targetFilePath`/`sectionHeading` 与目标缺失防误删、放宽已完成范围自动全量回填与收窄保留。
+- `sync-config.e2e.test.ts`：`sectionHeading` 区块隔离、`defaultTag`/`writeCreatedDate`、切换 `targetFilePath`/`sectionHeading` 与目标缺失防误删。
 - `sync-ui.e2e.test.ts`：Dry-Run 预览弹窗执行同步、设置页控件联动（含通道切换清 `syncTag`、未配置路径拦截提示与 `sectionHeading` 联动显隐）。
 - `sync-scheduler.e2e.test.ts`：编辑防抖自动同步与自写入 5 秒防回环抑制。
 

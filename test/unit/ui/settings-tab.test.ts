@@ -1,7 +1,6 @@
 import {
   TFile,
   type App,
-  type Setting,
   type SettingDefinitionControl,
   type SettingDefinitionGroup,
   type SettingDefinitionRender,
@@ -12,7 +11,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type JustMiTodoPlugin from '../../../src/main';
 import {
   DEFAULT_SETTINGS,
-  type CompletedSyncScope,
   type PluginSettings,
   type ProviderType,
 } from '../../../src/types';
@@ -41,13 +39,6 @@ function createMockPlugin(overrides: Partial<PluginSettings> = {}) {
       settings.sectionHeading = heading.trim();
       return true;
     }),
-    updateCompletedSyncScope: vi.fn(
-      async (scope: CompletedSyncScope, sinceDate: string) => {
-        settings.completedSyncScope = scope;
-        settings.completedSinceDate = sinceDate.trim();
-        return true;
-      },
-    ),
     savePluginData: vi.fn(async () => {}),
     refreshPeriodicTimer: vi.fn(),
     openQrLoginModal: vi.fn(),
@@ -265,55 +256,6 @@ describe('JustMiTodoSettingTab', () => {
     expect(validateMinInteger(0, 1)).toBeTruthy();
   });
 
-  it('renders native date input for completedSinceDate and commits on change', async () => {
-    const plugin = createMockPlugin({
-      completedSyncScope: 'since-date',
-      completedSinceDate: '2026-01-01',
-    });
-    const tab = new JustMiTodoSettingTab(
-      createMockApp(),
-      plugin as unknown as JustMiTodoPlugin,
-    );
-
-    const def = findRenderItemByName(tab, 'Completed tasks start date');
-    const listeners: Record<string, () => void> = {};
-    const inputEl = {
-      type: 'text',
-      addEventListener: vi.fn((event: string, cb: () => void) => {
-        listeners[event] = cb;
-      }),
-    };
-    let onChangeCb: ((value: string) => void) | undefined;
-    const textComponent = {
-      inputEl,
-      setValue: vi.fn().mockReturnThis(),
-      onChange: vi.fn((cb: (value: string) => void) => {
-        onChangeCb = cb;
-        return textComponent;
-      }),
-    };
-    const fakeSetting = {
-      addText: vi.fn((cb: (text: typeof textComponent) => void) => {
-        cb(textComponent);
-        return fakeSetting;
-      }),
-    } as unknown as Setting;
-
-    def.render(fakeSetting, {} as never);
-
-    expect(inputEl.type).toBe('date');
-    expect(textComponent.setValue).toHaveBeenCalledWith('2026-01-01');
-
-    onChangeCb?.('2026-03-15');
-    listeners['change']?.();
-    await Promise.resolve();
-
-    expect(plugin.updateCompletedSyncScope).toHaveBeenCalledWith(
-      'since-date',
-      '2026-03-15',
-    );
-  });
-
   it('validates defaultTag as a single tag without internal whitespace', async () => {
     const plugin = createMockPlugin({ defaultTag: '' });
     const tab = new JustMiTodoSettingTab(
@@ -335,25 +277,8 @@ describe('JustMiTodoSettingTab', () => {
     expect(plugin.savePluginData).toHaveBeenCalledTimes(1);
   });
 
-  it('serializes target and completed scope commits in hide()', async () => {
-    const order: string[] = [];
-    let releaseTarget!: () => void;
+  it('commits target changes on hide()', async () => {
     const plugin = createMockPlugin();
-    plugin.updateSyncTarget = vi.fn(
-      () =>
-        new Promise<boolean>((resolve) => {
-          order.push('target-start');
-          releaseTarget = () => {
-            order.push('target-end');
-            resolve(true);
-          };
-        }),
-    );
-    plugin.updateCompletedSyncScope = vi.fn(async () => {
-      order.push('scope-start');
-      return true;
-    });
-
     const tab = new JustMiTodoSettingTab(
       createMockApp(),
       plugin as unknown as JustMiTodoPlugin,
@@ -361,11 +286,6 @@ describe('JustMiTodoSettingTab', () => {
 
     tab.hide();
     await Promise.resolve();
-    expect(order).toEqual(['target-start']);
-
-    releaseTarget();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(order).toEqual(['target-start', 'target-end', 'scope-start']);
+    expect(plugin.updateSyncTarget).toHaveBeenCalledTimes(1);
   });
 });

@@ -201,19 +201,18 @@ describe('sync/engine', () => {
     expect(h.file.content).not.toContain('#work');
   });
 
-  it('auto-backfills createdAt and completed tasks on legacy snapshots and retries after partial error', async () => {
+  it('auto-backfills createdAt on legacy snapshots, pulls completed tasks, and retries after partial error', async () => {
     const createdTs = parseLocalDateTime('2026-03-15')!;
     const h = createHarness({
       initialContent: '- [ ] 旧快照任务 ^mi-1\n',
       settings: {
         writeCreatedDate: true,
-        completedSyncScope: 'all',
       },
       syncState: {
         syncTag: 'legacy-tag',
         syncedTargetFilePath: 'MiTodo.md',
         syncedSectionHeading: '',
-        // Intentionally omit syncedCompletedScope & records['1'].createdAt to simulate legacy upgrade
+        // Intentionally omit records['1'].createdAt to simulate legacy upgrade
         records: {
           '1': {
             id: '1',
@@ -251,7 +250,6 @@ describe('sync/engine', () => {
     expect(h.provider.fetchCalls[0]).toBeNull();
     expect(h.file.content).toContain('➕ 2026-03-15');
     expect(h.file.content).toContain('- [x] 历史已完成任务');
-    expect(h.getState().syncedCompletedScope).toBe('all');
 
     // Partial error on remote create must preserve previous syncTag so next sync retries cleanly
     h.file.content += '- [ ] 首次会失败的任务\n';
@@ -348,8 +346,6 @@ describe('sync/engine', () => {
       settings: { writeCreatedDate: false },
       syncState: {
         syncTag: 'tok-prev',
-        syncedCompletedScope: 'incomplete-only',
-        syncedCompletedSinceDate: '',
         syncedTargetFilePath: 'MiTodo.md',
         syncedSectionHeading: '',
       },

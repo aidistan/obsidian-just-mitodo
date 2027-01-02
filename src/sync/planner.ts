@@ -14,7 +14,6 @@ import {
 import type {
   CreateTodoInput,
   DryRunAction,
-  PluginSettings,
   RemoteTodoItem,
   SyncRecordSnapshot,
   SyncSummary,
@@ -24,7 +23,6 @@ import {
   buildSnapshot,
   mergeDueAtPreservingTime,
   resolvePreservedCreatedAt,
-  shouldPullCompleted,
 } from './policy';
 
 export interface LocalNewTaskEntry {
@@ -81,7 +79,7 @@ export type SyncOperation =
   | {
       kind: 'drop-snapshot';
       id: string;
-      reason: 'both-deleted' | 'completed-protected';
+      reason: 'both-deleted';
     }
   | {
       kind: 'touch-snapshot';
@@ -97,7 +95,6 @@ export interface ThreeWayPlanInput {
   remoteDeletedIds: string[];
   isFullSync: boolean;
   baseRecords: Record<string, SyncRecordSnapshot>;
-  settings: PluginSettings;
   formatOpts: FormatTaskOptions;
   localMtime: number;
 }
@@ -137,7 +134,6 @@ export function planThreeWaySync(input: ThreeWayPlanInput): ThreeWaySyncPlan {
     remoteDeletedIds,
     isFullSync,
     baseRecords,
-    settings,
     formatOpts,
     localMtime,
   } = input;
@@ -248,9 +244,6 @@ export function planThreeWaySync(input: ThreeWayPlanInput): ThreeWaySyncPlan {
 
     // Case 2: Remote new (not in local, not in base)
     if (!local && remote && !base) {
-      if (!shouldPullCompleted(remote, settings)) {
-        continue;
-      }
       actions.push({ type: 'create-local', id, title: remote.title });
       operations.push({
         kind: 'create-local',
@@ -302,16 +295,6 @@ export function planThreeWaySync(input: ThreeWayPlanInput): ThreeWaySyncPlan {
         });
         summary.createdLocal += 1;
         summary.conflictsResolved += 1;
-        continue;
-      }
-
-      const isCompleted = remote ? remote.completed : base.completed;
-      if (isCompleted && !settings.deleteRemoteCompleted) {
-        operations.push({
-          kind: 'drop-snapshot',
-          id,
-          reason: 'completed-protected',
-        });
         continue;
       }
 

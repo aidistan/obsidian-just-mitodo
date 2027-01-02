@@ -130,7 +130,6 @@ describe('E2E 字段双向映射与元数据保留', () => {
             sectionHeading: '',
             defaultTag: '',
             writeCreatedDate: true,
-            completedSyncScope: 'incomplete-only',
           },
         },
         async () => {

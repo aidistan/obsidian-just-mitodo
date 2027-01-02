@@ -2,8 +2,6 @@ export type ProviderType = 'hyperconnect' | 'webcookie';
 
 export type TaskFormat = 'emoji' | 'dataview';
 
-export type CompletedSyncScope = 'incomplete-only' | 'since-date' | 'all';
-
 export type RecurrenceRule =
   | 'daily'
   | 'weekly'
@@ -87,8 +85,6 @@ export interface SyncState {
   appliedDefaultTag?: string;
   syncedTargetFilePath?: string;
   syncedSectionHeading?: string;
-  syncedCompletedScope?: CompletedSyncScope;
-  syncedCompletedSinceDate?: string;
 }
 
 export interface PluginSettings {
@@ -99,9 +95,6 @@ export interface PluginSettings {
   sectionHeading: string;
   writeCreatedDate: boolean;
   defaultTag: string;
-  completedSyncScope: CompletedSyncScope;
-  completedSinceDate: string;
-  deleteRemoteCompleted: boolean;
   syncOnStartup: boolean;
   startupDelaySeconds: number;
   autoSyncEnabled: boolean;
@@ -120,9 +113,6 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   sectionHeading: '',
   writeCreatedDate: true,
   defaultTag: '',
-  completedSyncScope: 'incomplete-only',
-  completedSinceDate: '',
-  deleteRemoteCompleted: false,
   syncOnStartup: true,
   startupDelaySeconds: 10,
   autoSyncEnabled: true,
